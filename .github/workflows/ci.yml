@@ -84,6 +84,8 @@ jobs:
       DATABASE_URL_APP: postgresql://livcoach_app:livcoach_app_dev@127.0.0.1:5432/livcoach
       DATABASE_URL_PLATFORM: postgresql://livcoach_platform:livcoach_platform_dev@127.0.0.1:5432/livcoach
       DATABASE_URL_WORKER: postgresql://livcoach_worker:livcoach_worker_dev@127.0.0.1:5432/livcoach
+      # Alleen voor het opruimen van testdatabases als er een verbinding is blijven hangen.
+      TEST_DATABASE_ADMIN_URL: postgresql://livcoach:livcoach_dev@127.0.0.1:5432/livcoach
     steps:
       - uses: actions/checkout@v4
 

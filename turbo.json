@@ -43,7 +43,8 @@
         "S3_BUCKET",
         "CLAMAV_HOST",
         "CLAMAV_PORT",
-        "POOLER_ADMIN_URL"
+        "POOLER_ADMIN_URL",
+        "TEST_DATABASE_ADMIN_URL"
       ]
     },
     "@livcoach/database#typecheck": {
