@@ -20,10 +20,19 @@ interface OutboxRow {
   created_at: Date;
 }
 
+/** Uitkomst van het fysiek wissen van één klant (zie `crm_erase_client`). */
+export interface CrmEraseOutcome {
+  /** Aantal gewiste rijen per tabel (alle numerieke velden). */
+  deleted: Record<string, number>;
+  /** Bestanden die als verwijderd zijn gemarkeerd; de opruimjob verwijdert de objecten via het outbox-event. */
+  fileIds: string[];
+}
+
 /**
- * Databasetoegang van de relayrol (`livcoach_worker`, D-128): uitsluitend de outbox-relay. De rol
- * heeft geen tabelgrants en alleen EXECUTE op `claim_outbox_events` en `mark_outbox_events_processed`.
- * Tenantwerk van workers blijft via `AppDatabase.withTenant` lopen.
+ * Databasetoegang van de workerrol (`livcoach_worker`, D-128): de outbox-relay en het verwijderproces van
+ * Privacy. De rol heeft geen tabelgrants en alleen EXECUTE op `claim_outbox_events`,
+ * `mark_outbox_events_processed` en `crm_erase_client`. Overig tenantwerk van workers loopt via
+ * `AppDatabase.withTenant`.
  */
 export interface WorkerDatabase {
   /**
@@ -37,6 +46,12 @@ export interface WorkerDatabase {
     limit: number,
     handler: (events: OutboxEventRecord[]) => Promise<void>,
   ): Promise<number>;
+  /**
+   * Wist alle CRM-gegevens van één klant fysiek en onomkeerbaar (D-124). Alleen aan te roepen door het
+   * verwijderproces van Privacy (P2.5), nooit vanuit een API-request: de API-rol mag de functie niet
+   * uitvoeren. De tenantcontext wordt hier transactielokaal gezet; de functie begrenst alles tot die tenant.
+   */
+  eraseCrmClient(tenantId: string, clientId: string): Promise<CrmEraseOutcome>;
   disconnect(): Promise<void>;
 }
 
@@ -64,6 +79,22 @@ export function createWorkerDatabase(
           const ids = rows.map((r) => r.id);
           await tx.$executeRaw`SELECT mark_outbox_events_processed(${ids}::uuid[])`;
           return rows.length;
+        },
+        { timeout: 30_000, maxWait: 10_000 },
+      );
+    },
+    async eraseCrmClient(tenantId, clientId) {
+      return prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
+          const rows = await tx.$queryRaw<
+            { r: Record<string, number | string[]> }[]
+          >`SELECT crm_erase_client(${clientId}::uuid) AS r`;
+          const { file_ids: fileIds = [], ...counts } = rows[0]?.r ?? {};
+          return {
+            deleted: counts as Record<string, number>,
+            fileIds: fileIds as string[],
+          };
         },
         { timeout: 30_000, maxWait: 10_000 },
       );

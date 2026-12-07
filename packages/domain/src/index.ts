@@ -44,3 +44,20 @@ export {
   type ImageSize,
   type ScanResult,
 } from './files.js';
+export {
+  CLIENT_STATUSES,
+  CONSENT_DEFINITIONS,
+  CONSENT_SOURCES,
+  CONSENT_TYPES,
+  INTAKE_ANSWER_TYPES,
+  REQUIRED_CONSENT_TYPES,
+  consentDefinition,
+  currentConsentVersion,
+  isClientStatus,
+  isConsentType,
+  type ClientStatus,
+  type ConsentDefinition,
+  type ConsentSource,
+  type ConsentType,
+  type IntakeAnswerType,
+} from './crm.js';

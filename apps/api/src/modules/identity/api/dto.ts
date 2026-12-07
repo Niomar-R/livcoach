@@ -1,6 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BrandingDto } from '../../../common/branding.js';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEmail,
   IsNotEmpty,
   IsOptional,
@@ -9,6 +12,7 @@ import {
   Length,
   MaxLength,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 
 export class TenantLookupDto {
@@ -97,6 +101,20 @@ export class SessionDto {
   @ApiProperty() current!: boolean;
 }
 
+export class ConsentOfferDto {
+  @ApiProperty() type!: string;
+  @ApiProperty({ description: 'Versie van de tekst; stuur die mee bij accepteren.' })
+  version!: string;
+  @ApiProperty({ description: 'Vereist voor het aanmaken van het account.' }) required!: boolean;
+  @ApiProperty() title!: string;
+  @ApiProperty() text!: string;
+}
+
+export class AcceptedConsentDto {
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(64) type!: string;
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(64) version!: string;
+}
+
 export class InvitationPreviewDto {
   @ApiProperty() tenantId!: string;
   @ApiProperty() tenantName!: string;
@@ -105,11 +123,30 @@ export class InvitationPreviewDto {
   @ApiProperty({ nullable: true, type: String }) logoUrl!: string | null;
   @ApiProperty() email!: string;
   @ApiProperty() expiresAt!: Date;
+  @ApiProperty({
+    type: ConsentOfferDto,
+    isArray: true,
+    description: 'Toestemmingen bij een klantuitnodiging; leeg voor personeel.',
+  })
+  consents!: ConsentOfferDto[];
 }
 
 export class AcceptInvitationDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(256) token!: string;
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(512) password!: string;
+
+  @ApiPropertyOptional({
+    type: AcceptedConsentDto,
+    isArray: true,
+    description:
+      'Toestemmingen die de klant geeft (type en versie van de getoonde tekst). Zonder alle vereiste toestemmingen ontstaat geen account.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => AcceptedConsentDto)
+  consents?: AcceptedConsentDto[];
 }
 
 export class AcceptInvitationResponseDto {

@@ -123,6 +123,7 @@ Coaching by Gerr heeft één persoon die eigenaar en trainer tegelijk is. Die kr
 - Een recht heeft de vorm `module.onderwerp.actie`, bijvoorbeeld `crm.clients.read`, `training.plans.write`, `finance.invoices.issue`.
 - De lijst is vast en wordt beheerd via migraties (`permissions`). Een onderneming kan geen rechten verzinnen.
 - Rechten met financiële of onomkeerbare gevolgen zijn afzonderlijk: `finance.invoices.issue`, `finance.credit_notes.create`, `privacy.deletion.execute`.
+- CRM (P2.2) staat in §15.
 - De volledige lijst per module wordt opgesteld in de fase die de module bouwt en in dit document bijgewerkt.
 
 ### 7.4 Module-entitlements
@@ -315,3 +316,13 @@ Het verversingstoken roteert en hergebruik trekt de sessie in (§12.2). De clien
 | `GET /platform/dashboard` | platform | Aantallen ondernemingen per status. |
 
 `refreshToken` in de body van `refresh` en `logout` is optioneel (alleen vereist in bearer-modus, anders 400 `refresh_token_required`).
+
+## 15. Zoals gebouwd (P2.2): CRM, klantuitnodiging en toestemmingen
+
+**Rechten (negentien, migratie `..160200`).** Personeel: `crm.clients.read|write|invite`, `crm.goals.read|write`, `crm.preferences.read|write`, `crm.notes.read|write`, `crm.intakes.read|write`, `crm.documents.read|write`, `crm.consents.read|write`. Klant (alleen het eigen dossier): `crm.self.read`, `crm.self.intake`, `crm.self.documents`, `crm.self.consents`. Standaardtoewijzing: `owner` alle (dertig in totaal), `trainer` de vijftien personeelsrechten, `client` de vier `self`-rechten. `create_system_roles` is aangepast en een backfill kent ze toe aan bestaande ondernemingen. Alle routes onder `crm/` hebben `@RequiresModule('crm')` plus een recht.
+
+**Objectbeleid (laag 5).** Het dossier staat in de URL voor personeel (`/crm/clients/:clientId/...`); een klant van een andere onderneming of een ontbrekend dossier geeft 404. De klant gebruikt `/crm/me/...`: het dossier volgt uit de sessie (`clients.user_id`), nooit uit invoer. De klant ziet profiel en doelen, eigen toestemmingen, documenten die de trainer voor de klant zichtbaar maakte en niet archiveerde, en de intake alleen als `intake_open_for_client`. Coachnotities en voorkeuren hebben geen klantroute (CL-04); een klant heeft geen personeelsrecht, dus 403.
+
+**Klantuitnodiging (D-068).** `POST /crm/clients/:id/invitations` (recht `crm.clients.invite`, `Idempotency-Key`), `resend`, `DELETE`. Een uitnodiging hoort bij één dossier (`tenant_invitations.client_id`) en heeft rol `client`; de algemene personeelsroute weigert de rol `client`. Een gewijzigd e-mailadres of archiveren maakt openstaande uitnodigingen ongeldig. Het preview-endpoint toont de toestemmingsteksten. Bij accepteren zijn alle vereiste toestemmingen op de actuele versie verplicht, anders 422 `consent_required` en ontstaat geen account. In dezelfde transactie als het account koppelt de hook `clients.user_id` en legt `client_consents` vast (bron `invitation_accept`). Identity kent CRM niet: CRM registreert zich in de `InvitationHookRegistry`.
+
+**Toestemmingen.** Typen en versies staan in `@livcoach/domain` (`CONSENT_DEFINITIONS`): `health_data_processing` (vereist), `privacy_statement` (vereist), `progress_photos` (optioneel), versie `2026-12-concept-1`. De teksten zijn concept en moeten door de opdrachtgever en een jurist worden vastgesteld. Vastleggen door de trainer (`trainer_recorded`) of de klant (`client_app`); intrekken schrijft audit en een outboxgebeurtenis `crm.consent.withdrawn` (het effect op verwerking is nog niet gebouwd).

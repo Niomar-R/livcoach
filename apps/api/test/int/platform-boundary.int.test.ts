@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveDeclaration } from '../../src/modules/access-control/public/declarations.js';
 import { AuditService } from '../../src/modules/audit/public/audit.service.js';
 import { APP_DATABASE } from '../../src/infrastructure/tokens.js';
+import { CrmModule } from '../../src/modules/crm/crm.module.js';
 import { createTestEnv, type TestEnv } from './helpers.js';
 
 type Ctor = abstract new (...args: never[]) => unknown;
@@ -100,6 +101,51 @@ describe('architectuur: de Control Plane gebruikt nooit de applicatiedatabase (D
       .map((p) => p.join(' -> '));
     expect(violations).toEqual([]);
     expect(KNOWN_DEBT.size).toBe(0);
+  });
+
+  it('geen enkele platformroute hangt (transitief) af van een CRM-provider: de Control Plane heeft geen toegang tot klantdossiers (D-016, D-111)', () => {
+    const reflector = new Reflector();
+    const scanner = new MetadataScanner();
+    const crmProviders = new Set<unknown>();
+    const platformControllers: Ctor[] = [];
+    for (const moduleRef of env.app.get(ModulesContainer).values()) {
+      if (moduleRef.metatype === CrmModule) {
+        for (const wrapper of moduleRef.providers.values()) {
+          if (typeof wrapper.metatype === 'function') crmProviders.add(wrapper.metatype);
+        }
+      }
+      for (const wrapper of moduleRef.controllers.values()) {
+        const metatype = wrapper.metatype as Ctor | null;
+        if (!metatype) continue;
+        const proto = metatype.prototype as Record<string, unknown>;
+        const platform =
+          String(Reflect.getMetadata('path', metatype)).startsWith('platform') ||
+          scanner
+            .getAllMethodNames(proto)
+            .some(
+              (name) =>
+                Reflect.getMetadata('path', proto[name] as object) !== undefined &&
+                resolveDeclaration(reflector, proto[name] as object, metatype).kind === 'platform',
+            );
+        if (platform) platformControllers.push(metatype);
+      }
+    }
+    expect(crmProviders.size).toBeGreaterThanOrEqual(8);
+    const reaches = (cls: Ctor, seen = new Set<unknown>()): string[] | null => {
+      if (seen.has(cls)) return null;
+      seen.add(cls);
+      for (const dep of dependenciesOf(cls)) {
+        if (crmProviders.has(dep)) return [cls.name, (dep as Ctor).name];
+        if (typeof dep === 'function') {
+          const found = reaches(dep as Ctor, seen);
+          if (found) return [cls.name, ...found];
+        }
+      }
+      return null;
+    };
+    const violations = platformControllers.map((c) => reaches(c)).filter((p) => p !== null);
+    expect(platformControllers.length).toBeGreaterThan(0);
+    expect(violations).toEqual([]);
   });
 
   it('de test slaat aan als een platformprovider alsnog APP_DATABASE injecteert', () => {

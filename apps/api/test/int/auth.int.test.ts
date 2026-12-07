@@ -49,7 +49,7 @@ describe('identity: inloggen, sessies, uitnodigen, herstel, platformbeheerders',
     tenantId: string,
     email: string,
     password: string,
-    roleKey: 'owner' | 'trainer' | 'client' = 'client',
+    roleKey: 'owner' | 'trainer' | 'client' = 'trainer',
   ) {
     await app.get(InvitationService).create({ tenantId, email, roleKey });
     const mails = await readOutboxSecrets(env.urls.migrate, 'identity.invitation.created');
@@ -453,7 +453,7 @@ describe('identity: inloggen, sessies, uitnodigen, herstel, platformbeheerders',
       const who = email('exp');
       await app
         .get(InvitationService)
-        .create({ tenantId: tenantA.id, email: who, roleKey: 'client' });
+        .create({ tenantId: tenantA.id, email: who, roleKey: 'trainer' });
       const mail = (await readOutboxSecrets(env.urls.migrate, 'identity.invitation.created'))
         .filter((m) => m.to === who)
         .at(-1);
@@ -474,8 +474,8 @@ describe('identity: inloggen, sessies, uitnodigen, herstel, platformbeheerders',
     it('een nieuwe uitnodiging voor hetzelfde adres trekt de vorige in; twee gelijktijdige accepts: één wint', async () => {
       const who = email('dbl');
       const svc = app.get(InvitationService);
-      await svc.create({ tenantId: tenantA.id, email: who, roleKey: 'client' });
-      await svc.create({ tenantId: tenantA.id, email: who, roleKey: 'client' });
+      await svc.create({ tenantId: tenantA.id, email: who, roleKey: 'trainer' });
+      await svc.create({ tenantId: tenantA.id, email: who, roleKey: 'trainer' });
       const mails = (
         await readOutboxSecrets(env.urls.migrate, 'identity.invitation.created')
       ).filter((m) => m.to === who);
@@ -495,7 +495,7 @@ describe('identity: inloggen, sessies, uitnodigen, herstel, platformbeheerders',
       const who = email('exists');
       await makeUser(tenantA.id, who, PASSWORD_A);
       await expect(
-        app.get(InvitationService).create({ tenantId: tenantA.id, email: who, roleKey: 'client' }),
+        app.get(InvitationService).create({ tenantId: tenantA.id, email: who, roleKey: 'trainer' }),
       ).rejects.toMatchObject({ code: 'account_exists' });
     });
 
@@ -503,7 +503,7 @@ describe('identity: inloggen, sessies, uitnodigen, herstel, platformbeheerders',
       const who = email('cross');
       await app
         .get(InvitationService)
-        .create({ tenantId: tenantA.id, email: who, roleKey: 'client' });
+        .create({ tenantId: tenantA.id, email: who, roleKey: 'trainer' });
       const mail = (await readOutboxSecrets(env.urls.migrate, 'identity.invitation.created'))
         .filter((m) => m.to === who)
         .at(-1);

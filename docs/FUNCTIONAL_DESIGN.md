@@ -615,3 +615,7 @@ De verplichte acceptatietests uit het productfundament (hoofdstuk 7.1) sluiten a
 | 9 | Welke meldingen zijn niet uitschakelbaar | Voor [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) en de communicatiemodule. |
 | 10 | Betaalprovider (D-102) | Open; bepaalt of en hoe klanten kunnen betalen. Tot dan geen betaalstroom voor klanten. Uiterlijk vóór P7. |
 | 11 | Terugkerende facturen (D-125) | Mogelijk door pakketten (D-117): automatisch periodiek factureren of handmatig per periode. Uiterlijk vóór P7. |
+
+## 9. Zoals gebouwd (P2.2)
+
+Gebouwd in de API (module `crm`): CL-01 tot en met CL-06 en CL-08, IN-01 tot en met IN-05, toestemmingen, klantuitnodiging en een export-/wisinterface voor Privacy (D-124). Zoeken op naam (alle woorden moeten voorkomen), statusfilter, archiveren en cursorpaginering. Statussen: prospect, active, paused, ended. Intake: sjabloon met versies (concept of gepubliceerd), antwoordtypen tekst, lange tekst, getal, ja/nee, enkele en meervoudige keuze, datum; herintake is een nieuwe intake. Nog niet: CL-07 (dossieroverzicht met training, voeding en facturen, volgt met die modules), CL-09 en pakketten (P2.3), afspraken (P2.3), de Trainer Web UI (P2.4), export- en wisjobs (P2.5), voortgangsfoto's.

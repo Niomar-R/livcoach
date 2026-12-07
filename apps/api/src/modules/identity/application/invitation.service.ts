@@ -8,6 +8,7 @@ import { RateLimiter } from '../../../infrastructure/rate-limiter.js';
 import { APP_CONFIG, APP_DATABASE } from '../../../infrastructure/tokens.js';
 import { AuditService } from '../../audit/public/audit.service.js';
 import { type BrandingDto, brandingForDisplay, logoPath } from '../../../common/branding.js';
+import { type AcceptedConsentInput, InvitationHookRegistry } from '../public/invitation-hooks.js';
 import { PasswordHasher } from '../infrastructure/password-hasher.js';
 import { PasswordPolicy } from '../infrastructure/password-policy.js';
 import { hashSecret, newSecret, TokenService } from '../infrastructure/tokens.js';
@@ -24,6 +25,24 @@ export interface InvitationPreview {
   logoUrl: string | null;
   email: string;
   expiresAt: Date;
+  /** Toestemmingen die bij deze uitnodiging horen (klantuitnodiging); leeg voor personeel. */
+  consents: {
+    type: string;
+    version: string;
+    required: boolean;
+    title: string;
+    text: string;
+  }[];
+}
+
+export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
+
+export interface ClientInvitationView {
+  id: string;
+  email: string;
+  status: InvitationStatus;
+  expiresAt: string;
+  createdAt: string;
 }
 
 export class AccountExistsException extends ApiException {
@@ -56,6 +75,7 @@ export class InvitationService {
     private readonly audit: AuditService,
     private readonly outbox: OutboxWriter,
     private readonly limiter: RateLimiter,
+    private readonly hooks: InvitationHookRegistry,
   ) {}
 
   /**
@@ -127,6 +147,84 @@ export class InvitationService {
     return { invitationId, expiresAt };
   }
 
+  /** Uitnodigingen van één klantdossier (nieuwste eerst), voor CRM. */
+  async listForClient(
+    tx: TenantTransaction,
+    tenantId: string,
+    clientId: string,
+  ): Promise<ClientInvitationView[]> {
+    const rows = await tx.tenantInvitation.findMany({
+      where: { tenantId, clientId },
+      orderBy: { id: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        email: true,
+        acceptedAt: true,
+        revokedAt: true,
+        expiresAt: true,
+        createdAt: true,
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      email: r.email,
+      status: r.acceptedAt
+        ? 'accepted'
+        : r.revokedAt
+          ? 'revoked'
+          : r.expiresAt <= new Date()
+            ? 'expired'
+            : 'pending',
+      expiresAt: r.expiresAt.toISOString(),
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  /** Trekt alle openstaande uitnodigingen van een klant in (bijvoorbeeld bij een gewijzigd e-mailadres). */
+  async revokeOpenForClient(
+    tx: TenantTransaction,
+    tenantId: string,
+    clientId: string,
+  ): Promise<number> {
+    const result = await tx.tenantInvitation.updateMany({
+      where: { tenantId, clientId, acceptedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return result.count;
+  }
+
+  /**
+   * Trekt één openstaande uitnodiging van deze klant in. `false` als die niet (meer) openstaat of niet bij
+   * deze klant hoort; de aanroeper beslist over 404.
+   */
+  async revokeForClient(
+    tx: TenantTransaction,
+    tenantId: string,
+    clientId: string,
+    invitationId: string,
+    actorId: string,
+  ): Promise<'revoked' | 'not_found' | 'not_open'> {
+    const row = await tx.tenantInvitation.findFirst({
+      where: { tenantId, clientId, id: invitationId },
+      select: { acceptedAt: true, revokedAt: true },
+    });
+    if (!row) return 'not_found';
+    if (row.acceptedAt || row.revokedAt) return 'not_open';
+    const result = await tx.tenantInvitation.updateMany({
+      where: { tenantId, id: invitationId, clientId, acceptedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    if (result.count !== 1) return 'not_open';
+    await this.audit.log(tx, tenantId, {
+      actor: { type: 'user', id: actorId },
+      action: 'user.invitation.revoked',
+      target: { type: 'invitation', id: invitationId },
+      metadata: { clientId },
+    });
+    return 'revoked';
+  }
+
   /** Opzoeken vóór het inloggen. Verlopen, ingetrokken, gebruikt of onbekend: allemaal 404, zonder info. */
   async lookup(token: string, client: ClientInfo): Promise<InvitationPreview> {
     await enforceRateLimit(
@@ -147,6 +245,13 @@ export class InvitationService {
       logoUrl: logoPath(invitation.tenantId, invitation.logoFileId),
       email: invitation.email,
       expiresAt: invitation.expiresAt,
+      consents: (this.hooks.forRole(invitation.roleKey)?.consentOffer() ?? []).map((d) => ({
+        type: d.type,
+        version: d.version,
+        required: d.requiredForAccount,
+        title: d.title,
+        text: d.text,
+      })),
     };
   }
 
@@ -158,7 +263,7 @@ export class InvitationService {
 
   /** Accepteren: eenmalig, atomair. Maakt het account met rol aan; daarna logt de klant in. */
   async accept(
-    input: { token: string; password: string },
+    input: { token: string; password: string; consents?: readonly AcceptedConsentInput[] },
     client: ClientInfo,
   ): Promise<{ tenantId: string }> {
     await enforceRateLimit(
@@ -171,6 +276,12 @@ export class InvitationService {
     );
     const invitation = await this.find(input.token);
     if (!invitation) throw new NotFoundApiException();
+
+    // Een klantuitnodiging kan alleen met een haak (CRM) worden afgehandeld; de vereiste toestemmingen
+    // worden gecontroleerd vóór er een account ontstaat.
+    const hook = this.hooks.forRole(invitation.roleKey);
+    if (invitation.roleKey === 'client' && !hook) throw new NotFoundApiException();
+    hook?.assertConsents(input.consents ?? []);
 
     const violations = this.policy.check(input.password, invitation.email);
     if (violations.length > 0) throw new WeakPasswordException(violations);
@@ -193,7 +304,7 @@ export class InvitationService {
       if (claimed.count !== 1) throw new NotFoundApiException();
       const row = await tx.tenantInvitation.findUniqueOrThrow({
         where: { tenantId_id: { tenantId, id: invitation.invitationId } },
-        select: { email: true, emailNormalized: true, roleId: true },
+        select: { email: true, emailNormalized: true, roleId: true, clientId: true },
       });
       const existing = await tx.user.findUnique({
         where: { tenantId_emailNormalized: { tenantId, emailNormalized: row.emailNormalized } },
@@ -212,6 +323,14 @@ export class InvitationService {
         },
       });
       await tx.userRole.create({ data: { tenantId, userId, roleId: row.roleId } });
+      await hook?.onAccepted(tx, {
+        tenantId,
+        invitationId: invitation.invitationId,
+        userId,
+        clientId: row.clientId,
+        consents: input.consents ?? [],
+        ip: client.ip ?? null,
+      });
       await this.audit.log(tx, tenantId, {
         actor: { type: 'user', id: userId },
         action: 'user.invitation.accepted',

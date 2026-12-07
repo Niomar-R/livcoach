@@ -142,43 +142,114 @@ export class FileService {
       ownerRef?: string;
     },
   ): Promise<UploadRegistered> {
+    const registered = await this.db.withTenant(tenantId, (tx) =>
+      this.registerUploadInTx(tx, tenantId, actor, input),
+    );
+    const signed = await this.presignUpload(registered);
+    return {
+      fileId: registered.id,
+      upload: { ...signed, expiresAt: signed.expiresAt.toISOString() },
+    };
+  }
+
+  /**
+   * Het database-deel van `registerUpload`, in een lopende tenanttransactie: zo kan een andere module (CRM) het
+   * bestand en haar eigen koppelingsrij in één transactie vastleggen. Valideert type en grootte tegen het doel.
+   */
+  async registerUploadInTx(
+    tx: TenantTransaction,
+    tenantId: string,
+    actor: FileActor,
+    input: {
+      purpose: FilePurpose;
+      filename: string;
+      contentType: string;
+      sizeBytes: number;
+      ownerRef?: string;
+    },
+  ): Promise<{ id: string; storageKey: string; mimeType: string; sizeBytes: number }> {
     const policy = FILE_PURPOSE_POLICIES[input.purpose];
     const mimeType = validateUploadRequest(input.purpose, input.contentType, input.sizeBytes);
     const id = uuidv7();
     const storageKey = buildStorageKey(tenantId, id);
-    await this.db.withTenant(tenantId, async (tx) => {
-      await tx.fileAsset.create({
-        data: {
-          id,
-          tenantId,
-          purpose: input.purpose,
-          ownerModule: policy.ownerModule,
-          ownerRef: input.ownerRef ?? null,
-          storageKey,
-          mimeType,
-          sizeBytes: input.sizeBytes,
-          originalName: sanitizeFilename(input.filename),
-          uploadedByType: actor.type,
-          uploadedBy: actor.id,
-        },
-      });
-      await this.audit.log(tx, tenantId, {
-        actor,
-        action: 'files.file.registered',
-        target: { type: 'file', id },
-        metadata: { purpose: input.purpose, mimeType, sizeBytes: input.sizeBytes },
-      });
+    await tx.fileAsset.create({
+      data: {
+        id,
+        tenantId,
+        purpose: input.purpose,
+        ownerModule: policy.ownerModule,
+        ownerRef: input.ownerRef ?? null,
+        storageKey,
+        mimeType,
+        sizeBytes: input.sizeBytes,
+        originalName: sanitizeFilename(input.filename),
+        uploadedByType: actor.type,
+        uploadedBy: actor.id,
+      },
     });
-    const signed = await this.storage.presignUpload({
-      key: storageKey,
-      mimeType,
-      sizeBytes: input.sizeBytes,
+    await this.audit.log(tx, tenantId, {
+      actor,
+      action: 'files.file.registered',
+      target: { type: 'file', id },
+      metadata: { purpose: input.purpose, mimeType, sizeBytes: input.sizeBytes },
+    });
+    return { id, storageKey, mimeType, sizeBytes: input.sizeBytes };
+  }
+
+  /** Ondertekende upload-URL voor een geregistreerd bestand (na het committen van `registerUploadInTx`). */
+  presignUpload(file: { storageKey: string; mimeType: string; sizeBytes: number }) {
+    return this.storage.presignUpload({
+      key: file.storageKey,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
       expiresInSeconds: this.config.storage.uploadUrlTtlSeconds,
     });
-    return {
-      fileId: id,
-      upload: { ...signed, expiresAt: signed.expiresAt.toISOString() },
-    };
+  }
+
+  /**
+   * Ondertekende download-URL voor een bestand van een andere module (CRM: klantdocument). De AANROEPER heeft
+   * het recht en het object al gecontroleerd (dossierrecht, zichtbaarheid voor de klant); hier alleen de
+   * harde voorwaarden: het bestand hoort bij dit doel en deze eigenaar, en is `available` (schone scan).
+   * Het algemene `downloadUrl` weigert dit doel, zodat er geen omweg langs de dossierregels bestaat.
+   */
+  async ownedDownloadUrl(
+    tenantId: string,
+    fileId: string,
+    expected: { purpose: FilePurpose; ownerRef: string },
+  ): Promise<{ url: string; expiresAt: string }> {
+    const file = await this.db.withTenant(tenantId, (tx) =>
+      tx.fileAsset.findFirst({ where: { id: fileId, tenantId } }),
+    );
+    if (
+      !file ||
+      file.purpose !== expected.purpose ||
+      file.ownerRef !== expected.ownerRef ||
+      file.status === 'deleted'
+    ) {
+      throw new NotFoundApiException();
+    }
+    if (file.status !== 'available') throw new FileNotAvailableException(file.status);
+    const signed = await this.storage.presignDownload({
+      key: file.storageKey,
+      mimeType: file.mimeType,
+      filename: file.originalName ?? 'bestand',
+      expiresInSeconds: this.config.storage.downloadUrlTtlSeconds,
+    });
+    return { url: signed.url, expiresAt: signed.expiresAt.toISOString() };
+  }
+
+  /** Status van een bestand van een andere module (zelfde voorwaarden als `ownedDownloadUrl`). */
+  async ownedStatus(
+    tx: TenantTransaction,
+    tenantId: string,
+    fileId: string,
+    expected: { purpose: FilePurpose; ownerRef: string },
+  ): Promise<FileStatusView> {
+    const file = await tx.fileAsset.findFirst({ where: { id: fileId, tenantId } });
+    if (!file || file.purpose !== expected.purpose || file.ownerRef !== expected.ownerRef) {
+      throw new NotFoundApiException();
+    }
+    return toView(file);
   }
 
   /**
@@ -315,7 +386,8 @@ export class FileService {
     scope: { purpose?: FilePurpose; uploaderOnly: boolean },
   ): boolean {
     if (scope.purpose && file.purpose !== scope.purpose) return false;
-    if (!scope.purpose && file.purpose === 'tenant_logo') return false;
+    // Zonder doel: alleen gewone documenten. Logo's en klantdocumenten hebben een eigen route met eigen regels.
+    if (!scope.purpose && file.purpose !== 'document') return false;
     if (
       scope.uploaderOnly &&
       (file.uploadedByType !== actor.type || file.uploadedBy !== actor.id)

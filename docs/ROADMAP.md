@@ -141,17 +141,17 @@ De volledige set is bindend vanaf het moment dat de betreffende resource bestaat
 
 **Taken (voorstel).**
 
-- [ ] Tabellen uit 4.2: `clients`, `client_profiles`, `client_goals`, `client_intakes`, `intake_answers`, `client_notes`, `client_documents`, `client_preferences`, `client_consents`, `client_status_history`.
-- [ ] Intakeformulieren en antwoorden; doelstellingen; coachnotities (alleen voor de trainer zichtbaar).
+- [x] *P2.2 (pakketten volgen in P2.3):* Tabellen uit 4.2: `clients`, `client_profiles`, `client_goals`, `client_intakes`, `intake_answers`, `client_notes`, `client_documents`, `client_preferences`, `client_consents`, `client_status_history`.
+- [x] *P2.2:* Intakeformulieren en antwoorden; doelstellingen; coachnotities (alleen voor de trainer zichtbaar).
 - [x] Files-module: `file_assets`, `file_access_grants`; privé object storage, ondertekende URL's, autorisatiecontrole per bestand. *P2.1:* virusscan met ClamAV (D-132), typecontrole op magic bytes, nooit fail-open; zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §4.1. Nog niet: opruimjob voor onvoltooide uploads en vastgelopen scans, versiebeheer en SSE op de opslag (productie).
 - [x] Logo-upload voor tenantbranding, op de Files-module (D-116). *P2.1:* Control Plane, PNG/JPEG/WebP (geen SVG, D-133), levering via de API voor en na aanmelding ([DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) §11).
-- [ ] Klantaccount koppelen aan het klantdossier (uitnodiging van de klant door de trainer; klanten sluiten niet zelfstandig een pakket af en boeken niet zelfstandig).
+- [x] *P2.2:* Klantaccount koppelen aan het klantdossier (uitnodiging van de klant door de trainer; klanten sluiten niet zelfstandig een pakket af en boeken niet zelfstandig).
 - [ ] Pakketten (D-117): tabellen `coaching_packages` en `client_packages`; de trainer definieert pakketten (naam, prijs, looptijd, omschrijving) en koppelt ze aan klanten. De klant sluit nooit zelf een pakket af. Factureren op basis van een pakket volgt in P7.
 - [ ] Planning en afspraken (D-114): tabel `appointments`; alleen de trainer maakt en wijzigt afspraken, de klant ziet ze alleen-lezen. Geen openbare boekingsagenda. Herinneringen via push (`appointment_reminders`) volgen met communicatie in P8.
-- [ ] Toestemmingen (`client_consents`) en statusgeschiedenis.
+- [x] *P2.2:* Toestemmingen (`client_consents`) en statusgeschiedenis.
 - [ ] Trainer Web (`apps/web`): Dashboard (basis), Klanten (met pakketten), Planning en afspraken, Instellingen (basis); navigatie per onderneming uit activeringen en rechten.
-- [ ] AVG-basis voor gezondheidsgegevens: grondslag, verwerkersovereenkomst, DPIA, bewaartermijnen (zie `SECURITY_PRIVACY.md`); export en verwijdering van klantgegevens (`data_export_jobs`, `data_deletion_jobs`; voorstel: basisversie in P2, uitbreiding in latere fases).
-- [ ] Tenantisolatietests uitgebreid met klanten en bestanden. *P2.1:* bestanden gedaan (een bestand van een andere onderneming geeft 404 en het databasetest laat zien dat RLS ook bij rechtstreekse queries geldt, zie `apps/api/test/int/files.int.test.ts` en `database/tests/db/files.test.ts`); klanten volgen met het CRM.
+- [ ] AVG-basis voor gezondheidsgegevens: grondslag, verwerkersovereenkomst, DPIA, bewaartermijnen (zie `SECURITY_PRIVACY.md`). *P2.2:* alleen het contract en de wisfunctie voor één klant zijn er (D-124); jobs volgen in P2.5. Export en verwijdering van klantgegevens (`data_export_jobs`, `data_deletion_jobs`; voorstel: basisversie in P2, uitbreiding in latere fases).
+- [ ] Tenantisolatietests uitgebreid met klanten en bestanden. *P2.1:* bestanden gedaan (een bestand van een andere onderneming geeft 404 en het databasetest laat zien dat RLS ook bij rechtstreekse queries geldt, zie `apps/api/test/int/files.int.test.ts` en `database/tests/db/files.test.ts`); *P2.2:* klanten en klantdocumenten gedaan (404 bij een andere onderneming, gemanipuleerde identifiers, RLS rechtstreeks, platform zonder grants; zie `apps/api/test/int/crm.int.test.ts` en `database/tests/db/crm.test.ts`). De taak blijft open tot ook pakketten en afspraken (P2.3) erbij zijn getest.
 
 **Afhankelijkheden.** P1.
 

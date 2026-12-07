@@ -114,3 +114,48 @@ export async function inviteStaff(
     .expect(201);
   return acceptInvitationFor(env, tenant.id, email);
 }
+
+export interface ClientWithAccount {
+  clientId: string;
+  email: string;
+  account: Account;
+}
+
+/**
+ * Een trainer (of eigenaar) maakt een dossier, nodigt de klant uit; de klant accepteert met alle vereiste
+ * toestemmingen en logt in. Gaat via de echte endpoints en de outbox-mail.
+ */
+export async function createClientWithAccount(
+  env: TestEnv,
+  tenant: Tenant,
+  staffToken: string,
+  label: string,
+  profile: Record<string, unknown> = {},
+): Promise<ClientWithAccount> {
+  const email = uniqueEmail(label);
+  const created = await http(env.app)
+    .post(`${API}/crm/clients`)
+    .set(bearer(staffToken))
+    .send({ firstName: label, lastName: 'Klant', email, ...profile })
+    .expect(201);
+  const clientId = (created.body as { id: string }).id;
+  await http(env.app)
+    .post(`${API}/crm/clients/${clientId}/invitations`)
+    .set(bearer(staffToken))
+    .set('Idempotency-Key', randomUUID())
+    .expect(201);
+  const mails = await readOutboxSecrets(env.urls.migrate, 'identity.invitation.created');
+  const mail = mails.filter((m) => m.to === email).at(-1);
+  if (!mail) throw new Error(`geen uitnodigingsmail voor ${email}`);
+  const preview = await http(env.app).get(`${API}/auth/invitations/${mail.token}`).expect(200);
+  const consents = (
+    preview.body as { consents: { type: string; version: string; required: boolean }[] }
+  ).consents
+    .filter((c) => c.required)
+    .map((c) => ({ type: c.type, version: c.version }));
+  await http(env.app)
+    .post(`${API}/auth/invitations/accept`)
+    .send({ token: mail.token, password: PASSWORD, consents })
+    .expect(201);
+  return { clientId, email, account: await login(env.app, tenant.id, email) };
+}

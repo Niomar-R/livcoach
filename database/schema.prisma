@@ -40,6 +40,20 @@ model Tenant {
   fileAssets       FileAsset[]
   fileAccessGrants FileAccessGrant[]
 
+  clients             Client[]
+  clientProfiles      ClientProfile[]
+  clientGoals         ClientGoal[]
+  intakeForms         IntakeForm[]
+  intakeFormVersions  IntakeFormVersion[]
+  intakeQuestions     IntakeQuestion[]
+  clientIntakes       ClientIntake[]
+  intakeAnswers       IntakeAnswer[]
+  clientNotes         ClientNote[]
+  clientDocuments     ClientDocument[]
+  clientPreferences   ClientPreference[]
+  clientConsents      ClientConsent[]
+  clientStatusHistory ClientStatusHistory[]
+
   @@map("tenants")
 }
 
@@ -137,6 +151,8 @@ model User {
   sessions    UserSession[]
   resetTokens PasswordResetToken[]
   fileGrants  FileAccessGrant[]
+  client      Client?
+  clientNotes ClientNote[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, emailNormalized])
@@ -240,8 +256,9 @@ model TenantInvitation {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  role   Role   @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  role   Role    @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
+  client Client? @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
 
   @@unique([tenantId, id])
   @@unique([tokenHash])
@@ -447,9 +464,10 @@ model FileAsset {
   deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
   purgedAt       DateTime? @map("purged_at") @db.Timestamptz(6)
 
-  tenant Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  grants FileAccessGrant[]
-  logoOf TenantBranding[]  @relation("TenantLogo")
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  grants          FileAccessGrant[]
+  logoOf          TenantBranding[]  @relation("TenantLogo")
+  clientDocuments ClientDocument[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status])
@@ -477,4 +495,292 @@ model FileAccessGrant {
   @@unique([tenantId, id])
   @@index([tenantId, fileId])
   @@map("file_access_grants")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module CRM (P2.2). Soort: tenant, allemaal. Klantdossiers, intake, notities, documenten, voorkeuren,
+// toestemmingen en statusgeschiedenis (DATABASE_DESIGN.md §5). Geen enkele grant voor livcoach_platform
+// (D-016, D-061). Statussen en andere CHECK's: handgeschreven deel van de migratie.
+// ---------------------------------------------------------------------------------------------
+model Client {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  userId              String?   @map("user_id") @db.Uuid
+  status              String    @default("prospect")
+  firstName           String    @map("first_name")
+  lastName            String    @map("last_name")
+  email               String
+  emailNormalized     String    @map("email_normalized")
+  phone               String?
+  intakeOpenForClient Boolean   @default(false) @map("intake_open_for_client")
+  archivedAt          DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdBy           String?   @map("created_by") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant        Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user          User?                 @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+  profile       ClientProfile?
+  goals         ClientGoal[]
+  intakes       ClientIntake[]
+  notes         ClientNote[]
+  documents     ClientDocument[]
+  preferences   ClientPreference[]
+  consents      ClientConsent[]
+  statusHistory ClientStatusHistory[]
+  invitations   TenantInvitation[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId])
+  @@unique([tenantId, emailNormalized])
+  @@index([tenantId, lastName, firstName])
+  @@index([tenantId, status])
+  @@map("clients")
+}
+
+model ClientProfile {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  clientId    String    @map("client_id") @db.Uuid
+  dateOfBirth DateTime? @map("date_of_birth") @db.Date
+  sex         String?
+  heightCm    Decimal?  @map("height_cm") @db.Decimal(4, 1)
+  addressLine String?   @map("address_line")
+  postalCode  String?   @map("postal_code")
+  city        String?
+  country     String?   @db.Char(2)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client Client @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, clientId])
+  @@map("client_profiles")
+}
+
+model ClientGoal {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  clientId    String    @map("client_id") @db.Uuid
+  description String
+  targetDate  DateTime? @map("target_date") @db.Date
+  status      String    @default("open")
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client Client @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, clientId])
+  @@map("client_goals")
+}
+
+// Intakesjabloon (uitbreiding op de bron, D-134): formulier -> onveranderlijke gepubliceerde versies -> vragen.
+model IntakeForm {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  name        String
+  description String?
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  versions IntakeFormVersion[]
+
+  @@unique([tenantId, id])
+  @@map("intake_forms")
+}
+
+model IntakeFormVersion {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  formId      String    @map("form_id") @db.Uuid
+  versionNo   Int       @map("version_no")
+  status      String    @default("draft")
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  form      IntakeForm       @relation(fields: [tenantId, formId], references: [tenantId, id], onDelete: Restrict)
+  questions IntakeQuestion[]
+  intakes   ClientIntake[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, formId, versionNo])
+  @@map("intake_form_versions")
+}
+
+model IntakeQuestion {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  formVersionId String   @map("form_version_id") @db.Uuid
+  questionKey   String   @map("question_key")
+  questionText  String   @map("question_text")
+  helpText      String?  @map("help_text")
+  answerType    String   @map("answer_type")
+  options       String[] @default([])
+  required      Boolean  @default(false)
+  position      Int
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  formVersion IntakeFormVersion @relation(fields: [tenantId, formVersionId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, formVersionId, questionKey])
+  @@map("intake_questions")
+}
+
+model ClientIntake {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  clientId      String    @map("client_id") @db.Uuid
+  formVersionId String    @map("form_version_id") @db.Uuid
+  status        String    @default("draft")
+  submittedAt   DateTime? @map("submitted_at") @db.Timestamptz(6)
+  submittedBy   String?   @map("submitted_by") @db.Uuid
+  reviewedAt    DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy    String?   @map("reviewed_by") @db.Uuid
+  createdBy     String?   @map("created_by") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client      Client            @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+  formVersion IntakeFormVersion @relation(fields: [tenantId, formVersionId], references: [tenantId, id], onDelete: Restrict)
+  answers     IntakeAnswer[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, clientId])
+  @@map("client_intakes")
+}
+
+model IntakeAnswer {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  intakeId      String   @map("intake_id") @db.Uuid
+  questionKey   String   @map("question_key")
+  questionText  String   @map("question_text")
+  answerType    String   @map("answer_type")
+  answer        String?
+  answerChoices String[] @default([]) @map("answer_choices")
+  answeredBy    String?  @map("answered_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  intake ClientIntake @relation(fields: [tenantId, intakeId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, intakeId, questionKey])
+  @@map("intake_answers")
+}
+
+// Coachnotities: nooit zichtbaar voor de klant (CL-04).
+model ClientNote {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  clientId     String    @map("client_id") @db.Uuid
+  authorUserId String    @map("author_user_id") @db.Uuid
+  body         String
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client Client @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+  author User   @relation(fields: [tenantId, authorUserId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, clientId])
+  @@map("client_notes")
+}
+
+model ClientDocument {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  clientId        String    @map("client_id") @db.Uuid
+  fileId          String    @map("file_id") @db.Uuid
+  title           String
+  visibleToClient Boolean   @default(false) @map("visible_to_client")
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdBy       String?   @map("created_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client Client    @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+  file   FileAsset @relation(fields: [tenantId, fileId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, fileId])
+  @@index([tenantId, clientId])
+  @@map("client_documents")
+}
+
+model ClientPreference {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  clientId  String   @map("client_id") @db.Uuid
+  key       String
+  value     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client Client @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, clientId, key])
+  @@map("client_preferences")
+}
+
+// Alleen toevoegen; intrekken zet `withdrawn_at` (eenmalig), er wordt niets verwijderd.
+model ClientConsent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  clientId    String    @map("client_id") @db.Uuid
+  consentType String    @map("consent_type")
+  version     String
+  source      String
+  grantedAt   DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  recordedBy  String?   @map("recorded_by") @db.Uuid
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(6)
+  withdrawnBy String?   @map("withdrawn_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client Client @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, clientId])
+  @@map("client_consents")
+}
+
+// Alleen toevoegen; gevuld door een database-trigger bij elke statuswijziging van `clients`.
+model ClientStatusHistory {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  clientId   String   @map("client_id") @db.Uuid
+  fromStatus String?  @map("from_status")
+  toStatus   String   @map("to_status")
+  changedBy  String?  @map("changed_by") @db.Uuid
+  changedAt  DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client Client @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, clientId, changedAt])
+  @@map("client_status_history")
 }

@@ -180,3 +180,11 @@ Verder:
 - Behandeling van berichten bij een verwijderverzoek (P8).
 - Minderjarige klanten.
 - Concrete e-mail- en pushleveranciers en waar zij gegevens verwerken. E-mail gaat via Vimexx over SMTP (D-110); verwerkersovereenkomst, SPF, DKIM en DMARC vóór productie. Pushleveranciers zijn nog open.
+
+## 13. Zoals gebouwd (P2.2): klantdossiers
+
+- **Toestemmingen.** Een klantaccount ontstaat alleen na toestemming voor `health_data_processing` en `privacy_statement` op de actuele tekstversie (`2026-12-concept-1`, concept; vaststelling door opdrachtgever en jurist blijft nodig). `progress_photos` is optioneel. Elke toestemming bewaart type, versie, tijdstip en bron; intrekken is eenmalig en laat de historie staan.
+- **Audit van inzien.** Het inzien van een dossier, notities, intake en documenten wordt vastgelegd (`crm.client.viewed`, `crm.notes.viewed`, `crm.intake.viewed`, `crm.document.viewed`), met id's en zonder inhoud of persoonsgegevens. Een geweigerde documenttoegang schrijft een beveiligingsgebeurtenis.
+- **Documenten.** Alleen via de CRM-endpoints, scan verplicht (ClamAV), kortlevende ondertekende URL na autorisatie; de algemene Files-routes geven nooit toegang tot `client_document`. Verborgen of gearchiveerde documenten zijn voor de klant 404.
+- **Platform.** Geen enkele database-grant op CRM-tabellen voor de platformrol.
+- **Export en wissen.** Export: `ClientDataPort` (`CrmPrivacyService.exportClient`). Wissen is onomkeerbaar en heeft bewust geen API-pad: alleen de worker (`livcoach_worker`) mag `crm_erase_client` uitvoeren, via `WorkerDatabase.eraseCrmClient`. De functie wist alle CRM-gegevens van één klant en markeert de bestanden als verwijderd met een purge-event, zodat de bestaande opruimjob de objecten uit de opslag haalt (end-to-end getest). De Privacy-module en `data_deletion_jobs` die dit aanroepen volgen in P2.5; de AVG-basis (grondslag, verwerkersovereenkomst, DPIA, bewaartermijnen) is nog niet afgerond.

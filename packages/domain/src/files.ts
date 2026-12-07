@@ -24,7 +24,7 @@ export const SCAN_RESULTS = [
 ] as const;
 export type ScanResult = (typeof SCAN_RESULTS)[number];
 
-export const FILE_PURPOSES = ['tenant_logo', 'document'] as const;
+export const FILE_PURPOSES = ['tenant_logo', 'document', 'client_document'] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 export interface ImageLimits {
@@ -37,7 +37,7 @@ export interface ImageLimits {
 export interface FilePurposePolicy {
   purpose: FilePurpose;
   /** Module die het bestand bezit (kolom `owner_module`). */
-  ownerModule: 'tenants' | 'files';
+  ownerModule: 'tenants' | 'files' | 'crm';
   /** Toegestane, daadwerkelijk gedetecteerde typen (magic bytes). Verder niets. */
   allowedMimeTypes: readonly string[];
   maxBytes: number;
@@ -62,6 +62,14 @@ export const FILE_PURPOSE_POLICIES: Readonly<Record<FilePurpose, FilePurposePoli
   document: {
     purpose: 'document',
     ownerModule: 'files',
+    allowedMimeTypes: ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'],
+    maxBytes: 10 * MIB,
+  },
+  // Klantdocument (CRM, P2.2): zelfde typen en grens als `document`; `owner_ref` is de klant. Alleen bereikbaar
+  // via CRM (dossierrecht en zichtbaarheid), nooit via de algemene Files-endpoints.
+  client_document: {
+    purpose: 'client_document',
+    ownerModule: 'crm',
     allowedMimeTypes: ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'],
     maxBytes: 10 * MIB,
   },

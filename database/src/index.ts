@@ -18,6 +18,7 @@ export {
 export { assertTenantId } from './tenant-id.js';
 export {
   createWorkerDatabase,
+  type CrmEraseOutcome,
   type OutboxEventRecord,
   type WorkerDatabase,
 } from './worker-client.js';

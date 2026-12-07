@@ -16,6 +16,7 @@ import { WebAuthService } from './application/web-auth.service.js';
 import { PasswordHasher } from './infrastructure/password-hasher.js';
 import { PasswordPolicy } from './infrastructure/password-policy.js';
 import { TokenService } from './infrastructure/tokens.js';
+import { InvitationHookRegistry } from './public/invitation-hooks.js';
 
 @Module({
   imports: [AuditModule],
@@ -24,6 +25,7 @@ import { TokenService } from './infrastructure/tokens.js';
     AuthService,
     IdentityService,
     InvitationService,
+    InvitationHookRegistry,
     OwnerInvitationService,
     InvitationAdminService,
     UserAdminService,
@@ -38,6 +40,7 @@ import { TokenService } from './infrastructure/tokens.js';
   exports: [
     IdentityService,
     InvitationService,
+    InvitationHookRegistry,
     OwnerInvitationService,
     PasswordResetService,
     SessionService,

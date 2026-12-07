@@ -6,7 +6,6 @@ import { entitlementCacheKey } from '@livcoach/domain';
 import type { AppDatabase } from '@livcoach/database';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APP_DATABASE } from '../../src/infrastructure/tokens.js';
-import { InvitationService } from '../../src/modules/identity/application/invitation.service.js';
 import {
   AuthenticatedOnly,
   RequiresModule,
@@ -23,9 +22,9 @@ import {
   type TestEnv,
 } from './helpers.js';
 import {
-  acceptInvitationFor,
   API,
   bearer,
+  createClientWithAccount,
   createPlan,
   http,
   inviteStaff,
@@ -146,9 +145,7 @@ describe('autorisatie: lagen 1 tot en met 4, entitlements, rechten, tenantisolat
     b = await provisionTenant(env, admin.token, planId, 'beta');
     trainerA = await inviteStaff(env, a, 'trainer-a');
     trainerB = await inviteStaff(env, b, 'trainer-b');
-    const email = `client-a-${randomUUID().slice(0, 6)}@example.com`;
-    await app.get(InvitationService).create({ tenantId: a.id, email, roleKey: 'client' });
-    clientA = await acceptInvitationFor(env, a.id, email);
+    clientA = (await createClientWithAccount(env, a, a.owner.accessToken, 'client-a')).account;
   });
 
   afterAll(async () => {
@@ -254,9 +251,9 @@ describe('autorisatie: lagen 1 tot en met 4, entitlements, rechten, tenantisolat
         [a.id],
       );
       expect(rows).toEqual([
-        { key: 'client', n: 0 },
+        { key: 'client', n: 4 },
         { key: 'owner', n: Object.keys(PERMISSIONS).length },
-        { key: 'trainer', n: 0 },
+        { key: 'trainer', n: 15 },
       ]);
     });
 

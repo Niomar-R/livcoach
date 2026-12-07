@@ -11,8 +11,28 @@ import {
   type ScratchDatabase,
 } from './helpers.js';
 
+const CRM_STAFF = [
+  'crm.clients.invite',
+  'crm.clients.read',
+  'crm.clients.write',
+  'crm.consents.read',
+  'crm.consents.write',
+  'crm.documents.read',
+  'crm.documents.write',
+  'crm.goals.read',
+  'crm.goals.write',
+  'crm.intakes.read',
+  'crm.intakes.write',
+  'crm.notes.read',
+  'crm.notes.write',
+  'crm.preferences.read',
+  'crm.preferences.write',
+];
+const CRM_SELF = ['crm.self.consents', 'crm.self.documents', 'crm.self.intake', 'crm.self.read'];
 const PERMISSIONS_CURRENT = [
   'audit.logs.read',
+  ...CRM_STAFF,
+  ...CRM_SELF,
   'files.files.read',
   'files.files.read_all',
   'files.files.upload',
@@ -91,7 +111,7 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
   });
 
   describe('permissions en role_permissions', () => {
-    it('de lijst (P1 en Files) staat in de migraties, in de vorm module.onderwerp.actie', async () => {
+    it('de lijst (P1, Files en CRM) staat in de migraties, in de vorm module.onderwerp.actie', async () => {
       const { rows } = await raw.query('SELECT code, module_key FROM permissions ORDER BY code');
       expect(rows.map((r) => r.code)).toEqual(PERMISSIONS_CURRENT);
       for (const r of rows) expect(r.code.split('.')[0]).toBe(r.module_key);
@@ -110,22 +130,28 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
       ).rejects.toThrow(/permissions_module_key_check/);
     });
 
-    it('owner krijgt alle rechten, trainer en client in P1 geen, per onderneming', async () => {
+    it('owner krijgt alle rechten, trainer het CRM-beheer en client alleen crm.self.*, per onderneming', async () => {
       for (const t of [a, b]) {
         const rows = await app.withTenant(t, (tx) =>
           tx.rolePermission.findMany({
             select: { role: { select: { key: true } }, permission: { select: { code: true } } },
           }),
         );
-        expect(new Set(rows.map((r) => r.role.key))).toEqual(new Set(['owner']));
-        expect(rows.map((r) => r.permission.code).sort()).toEqual(PERMISSIONS_CURRENT);
+        const of = (key: string) =>
+          rows
+            .filter((r) => r.role.key === key)
+            .map((r) => r.permission.code)
+            .sort();
+        expect(of('owner')).toEqual(PERMISSIONS_CURRENT);
+        expect(of('trainer')).toEqual(CRM_STAFF);
+        expect(of('client')).toEqual(CRM_SELF);
       }
     });
 
     it('createSystemRoles is idempotent en geeft geen dubbele koppelingen', async () => {
       await platform.createSystemRoles(a);
       const n = await app.withTenant(a, (tx) => tx.rolePermission.count());
-      expect(n).toBe(PERMISSIONS_CURRENT.length);
+      expect(n).toBe(PERMISSIONS_CURRENT.length + CRM_STAFF.length + CRM_SELF.length);
     });
 
     it('de applicatierol leest alleen eigen koppelingen en kan niets schrijven of verwijderen', async () => {
@@ -174,8 +200,8 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
       const db = await createScratchDatabase(false);
       try {
         runMigrateDeploy(db.urls.migrate);
-        const reverted = await migrateDown(db.urls.migrate, 6);
-        expect(reverted).toHaveLength(6);
+        const reverted = await migrateDown(db.urls.migrate, 9);
+        expect(reverted).toHaveLength(9);
         const o = new pg.Client({ connectionString: db.urls.migrate });
         await o.connect();
         try {
@@ -187,7 +213,7 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
           const appDb = createAppDatabase(db.urls.app);
           try {
             expect(await appDb.withTenant(tenant, (tx) => tx.rolePermission.count())).toBe(
-              PERMISSIONS_CURRENT.length,
+              PERMISSIONS_CURRENT.length + CRM_STAFF.length + CRM_SELF.length,
             );
           } finally {
             await appDb.disconnect();

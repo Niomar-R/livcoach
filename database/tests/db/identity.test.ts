@@ -355,7 +355,18 @@ describe('audit, identity en outbox op databaseniveau', () => {
       );
 
     it('geeft alleen een bruikbare uitnodiging terug, met uitsluitend de toegestane velden', async () => {
-      await invite(hash('1'), { clientId: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b' });
+      const client = await app.withTenant(a, (tx) =>
+        tx.client.create({
+          data: {
+            tenantId: a,
+            firstName: 'I',
+            lastName: 'Nvitee',
+            email: 'invitee@example.com',
+            emailNormalized: 'invitee@example.com',
+          },
+        }),
+      );
+      await invite(hash('1'), { clientId: client.id });
       const found = await app.lookupInvitation(hash('1'));
       expect(found).toMatchObject({
         tenantId: a,
