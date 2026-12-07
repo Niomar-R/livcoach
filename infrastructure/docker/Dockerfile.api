@@ -1,0 +1,20 @@
+# Bouwcontext: repo-root. Voorbeeld: docker build -f infrastructure/docker/Dockerfile.api .
+ARG NODE_VERSION=24
+FROM node:${NODE_VERSION}-slim AS base
+RUN npm install -g pnpm@9.15.0
+WORKDIR /repo
+
+FROM base AS build
+COPY . .
+RUN pnpm install --frozen-lockfile --filter @livcoach/api...
+RUN pnpm --filter @livcoach/api build
+# Alleen productie-afhankelijkheden + dist (volgens "files" in package.json).
+RUN pnpm --filter @livcoach/api --prod deploy /out
+
+FROM node:${NODE_VERSION}-slim AS runtime
+ENV NODE_ENV=production API_PORT=4000
+WORKDIR /app
+COPY --from=build --chown=node:node /out ./
+USER node
+EXPOSE 4000
+CMD ["node", "dist/main.js"]

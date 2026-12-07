@@ -1,0 +1,167 @@
+# Beveiliging en privacy
+
+Dit document legt vast hoe LivCoach persoonsgegevens beschermt, welke beveiligingsmaatregelen gelden en hoe de rechten van betrokkenen worden ondersteund. Het is een ontwerp dat in elke fase wordt toegepast.
+
+Bron: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFUNDAMENT.md), hoofdstukken 2.1, 4.8, 5 en 7.1. Beslissingsnummers verwijzen naar [DECISIONS.md](DECISIONS.md).
+
+Dit document is geen juridisch advies. De AVG-onderdelen (grondslagen, verwerkersovereenkomst, DPIA, bewaartermijnen) moeten vóór productie worden getoetst door iemand met juridische kennis.
+
+## 1. Welke gegevens
+
+| Soort | Voorbeelden | Gevoeligheid |
+|---|---|---|
+| Accountgegevens | E-mailadres, wachtwoordhash, sessies | Persoonsgegevens |
+| Contact- en profielgegevens | Naam, adres, telefoon, geboortedatum | Persoonsgegevens |
+| Gezondheidsgegevens | Intakeantwoorden, lichaamsmetingen, voortgangsfoto's, blessures, allergieën, voedingsdagboek | **Bijzondere persoonsgegevens** (AVG artikel 9) |
+| Coachgegevens | Notities, schema's, doelen | Persoonsgegevens, deels gezondheidsgegevens |
+| Communicatie | Berichten, bijlagen | Persoonsgegevens, mogelijk gezondheidsgegevens |
+| Financiële gegevens | Facturen, betalingen, factuuradres | Persoonsgegevens met wettelijke bewaarplicht |
+| Technische gegevens | IP-adressen, apparaatgegevens, logs | Persoonsgegevens |
+
+Het grootste deel van wat een trainer over een klant vastlegt, is een gezondheidsgegeven. Het ontwerp behandelt daarom het hele klantdossier op dat niveau. Voortgangsfoto's verdienen de zwaarste bescherming: ze zijn herkenbaar, intiem en niet terug te halen als ze uitlekken.
+
+## 2. Rollen onder de AVG
+
+| Partij | Rol | Gevolg |
+|---|---|---|
+| De onderneming (trainer) | Verwerkingsverantwoordelijke voor de gegevens van haar klanten | Bepaalt doel en grondslag, handelt verzoeken van klanten af. |
+| Het platform | Verwerker | Verwerkt alleen in opdracht van de onderneming. Verwerkersovereenkomst met elke onderneming, vóór de eerste klantgegevens. |
+| Het platform | Verwerkingsverantwoordelijke voor accounts van ondernemingen en eigen facturatie | Eigen privacyverklaring. |
+| Leveranciers (hosting, e-mail, push, betaalprovider, backupopslag) | Subverwerker | Overeenkomst per leverancier; lijst van subverwerkers wordt bijgehouden. |
+
+Vast te leggen vóór productie:
+
+- **Grondslag voor gezondheidsgegevens.** Verwerking van bijzondere persoonsgegevens vraagt een uitzondering uit artikel 9; in de praktijk uitdrukkelijke toestemming van de klant. Die wordt vastgelegd in `client_consents`, per soort en met versie van de tekst, en moet intrekbaar zijn.
+- **DPIA.** Grootschalige verwerking van gezondheidsgegevens over meerdere ondernemingen maakt een gegevensbeschermingseffectbeoordeling nodig.
+- **Verwerkersovereenkomst** als standaarddocument bij het aanmaken van een onderneming.
+- **Locatie van gegevens.** Hosting en backups binnen de EER. Per subverwerker nagaan waar gegevens terechtkomen; dat geldt in het bijzonder voor pushdiensten en e-mail.
+- **Minderjarigen.** Of ondernemingen minderjarige klanten mogen begeleiden en wat dat vraagt aan toestemming.
+
+## 3. Ontwerpprincipes
+
+- **Isolatie op drie lagen** tussen ondernemingen (D-022); zie [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.
+- **Zo weinig mogelijk toegang.** De applicatie verbindt niet als eigenaar van de database. Platformbeheerders kunnen technisch niet bij dossiers (D-016, D-061). Elke dienst krijgt alleen de rechten en netwerktoegang die hij nodig heeft.
+- **Zo weinig mogelijk gegevens.** Geen velden verzamelen zonder functie. Intakeformulieren vragen wat de trainer nodig heeft, niet meer.
+- **Dicht falen.** Ontbrekende context, een ontbrekende declaratie op een endpoint of een ontbrekende policy leidt tot weigering.
+- **Geen businesslogica in de frontend** (ontwikkelregel 5). De frontend is nooit de plek waar toegang wordt beslist.
+- **Alles wat ertoe doet wordt vastgelegd**, zonder dat de vastlegging zelf een lek wordt.
+
+## 4. Bestanden
+
+Geldt voor voortgangsfoto's, documenten, bijlagen, factuur-PDF's en exports.
+
+- Alle opslag is privé (D-030). Er bestaat geen openbare bucket en geen openbare URL.
+- De database bewaart metadata en een opslagsleutel (`file_assets`), nooit een rechtstreeks adres.
+- De opslagsleutel begint met de `tenant_id`. Dat is een extra vangnet, niet de toegangscontrole.
+- Ophalen gaat altijd via de API: die controleert sessie, onderneming, recht en object, en geeft daarna een ondertekende URL met een levensduur van minuten. De URL wordt niet gelogd.
+- Uploaden gaat via een ondertekende URL met vastgelegd type en maximale grootte. Na upload controleert de backend het werkelijke bestandstype en de grootte voordat het bestand bruikbaar wordt.
+- Metadata in foto's (locatie, apparaat) wordt bij verwerking verwijderd.
+- Opslag is versleuteld. Versiebeheer op objecten beschermt tegen overschrijven en per ongeluk verwijderen.
+- De opslag is alleen bereikbaar vanuit de API en de workers; zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
+
+## 5. Beveiligingsmaatregelen in de applicatie
+
+| Onderwerp | Maatregel |
+|---|---|
+| Authenticatie en sessies | Zie [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §4 en §5. |
+| Autorisatie | Zes lagen; zie [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §7. |
+| Invoer | Centrale validatie op elk endpoint. Onbekende velden worden geweigerd. |
+| Databasetoegang | Alleen geparametriseerde queries. Ruwe SQL alleen in migraties en op expliciet beoordeelde plekken. |
+| Uitvoer | Antwoorden bevatten alleen velden die het endpoint bewust teruggeeft. Geen wachtwoordhashes, tokens of interne velden. |
+| Webbeveiliging | Strikte Content Security Policy, veilige cookies, bescherming tegen CSRF, geen inhoud van gebruikers als HTML weergeven. |
+| Rate limiting | Per IP en per account, strenger op inloggen, wachtwoordherstel, uitnodigingen en het opzoeken van een onderneming. |
+| Transport | TLS overal, ook binnen het cluster waar dat kan. |
+| Geheimen | Nooit in de repository, nooit in images, nooit in logs. Beheer volgens [INFRASTRUCTURE.md](INFRASTRUCTURE.md). |
+| Afhankelijkheden | Vastgelegde versies via de lockfile, geautomatiseerde controle op bekende kwetsbaarheden in CI, scan van images. |
+| Foutmeldingen | Gestructureerd en zonder interne details. Technische details gaan naar de logs. |
+| Mobiele app | Tokens in de beveiligde opslag van het besturingssysteem. Geen gevoelige gegevens in onversleutelde lokale opslag. Lokale gegevens worden gewist bij uitloggen. |
+
+## 6. Logging en audit
+
+| Soort | Waar | Inhoud |
+|---|---|---|
+| Auditlog | `audit_logs` | Wie deed wat, wanneer, op welk object. Alleen toevoegen. |
+| Beveiligingsgebeurtenissen | `security_events` | Mislukte logins, geweigerde toegang, hergebruik van tokens, opvallende patronen. |
+| Technische logs | Loki | Verzoeken, fouten, prestaties. |
+
+Regels:
+
+- Technische logs bevatten geen inhoud van dossiers, geen berichten, geen wachtwoorden, geen tokens, geen ondertekende URL's. Identificatie gebeurt met id's.
+- De auditlog legt vast dát een dossier is ingezien of gewijzigd, niet de inhoud.
+- Inzien van gevoelige onderdelen (voortgangsfoto's, intake) wordt vastgelegd, niet alleen wijzigen.
+- Een onderneming ziet haar eigen auditlog. Platformbeheer ziet platformacties en beveiligingsgebeurtenissen, geen inhoud van dossiers.
+- Alle handelingen van platformbeheerders worden vastgelegd.
+- Bewaartermijn van logs wordt vastgesteld onder D-112. Logs zijn zelf persoonsgegevens en worden niet onbeperkt bewaard.
+
+## 7. Rechten van betrokkenen
+
+De onderneming is het aanspreekpunt voor haar klanten. Het platform levert de middelen.
+
+| Recht | Ondersteuning |
+|---|---|
+| Inzage en overdraagbaarheid | `data_export_jobs`: een worker stelt een export samen van alle gegevens van één klant, in een leesbaar en een machineleesbaar formaat, inclusief bestanden. De export komt in de privé-opslag, is kort beschikbaar en wordt daarna verwijderd. |
+| Rectificatie | Via de gewone schermen; wijzigingen komen in de auditlog. |
+| Verwijdering | `data_deletion_jobs`: zie §8. |
+| Intrekken van toestemming | `client_consents`, met gevolg voor de betrokken verwerking. |
+| Beperking en bezwaar | Via de onderneming; een dossier kan worden gearchiveerd zodat het niet meer actief wordt gebruikt. |
+
+Elk verzoek en de afhandeling ervan wordt vastgelegd.
+
+## 8. Verwijderen en bewaren
+
+Verwijderen botst op twee andere regels: de fiscale bewaarplicht voor facturen en het behoud van historie (ontwikkelregel 7). Het ontwerp maakt daarom onderscheid.
+
+| Gegevens | Bij een verwijderverzoek |
+|---|---|
+| Account, sessies, tokens | Verwijderd. |
+| Profiel, intake, notities, doelen | Verwijderd. |
+| Metingen, voortgangsfoto's, voedingsdagboek | Verwijderd, inclusief de bestanden in de opslag en hun versies. |
+| Trainingsregistraties en toegewezen schema's | Verwijderd. Ontwikkelregel 7 beschermt tegen onbedoeld verlies, niet tegen een rechtmatig verzoek. |
+| Berichten | Verwijderd of geanonimiseerd; vast te stellen bij P7. |
+| Facturen, creditnota's, betalingen | Bewaard zolang de wettelijke bewaarplicht loopt, afgeschermd van dagelijks gebruik, daarna verwijderd. |
+| Auditlog | Bewaard voor de vastgestelde termijn, met verwijzingen naar de klant vervangen door een neutrale aanduiding. |
+
+Verder:
+
+- Een verwijdering is een taak met status, uitgevoerd door een worker, en pas klaar als ook de bestanden weg zijn.
+- Gegevens verdwijnen uit backups zodra de bewaartermijn van die backups is verstreken. Die termijn wordt genoemd in de verwerkersovereenkomst. Na een herstel uit backup worden verwijderingen die na het backupmoment zijn uitgevoerd opnieuw toegepast; daarvoor blijft de lijst van uitgevoerde verwijderingen bewaard.
+- Als een onderneming stopt: export voor de onderneming, daarna verwijdering van alle gegevens na een afgesproken termijn, met uitzondering van wat het platform zelf wettelijk moet bewaren.
+- De termijnen per soort gegeven worden vastgesteld onder D-112.
+
+## 9. Datalekken
+
+- Detectie: beveiligingsgebeurtenissen en waarschuwingen in de monitoring (ongebruikelijke aantallen geweigerde toegang, hergebruik van tokens, massale export).
+- Een draaiboek beschrijft: vaststellen, indammen, omvang bepalen, betrokken ondernemingen informeren. Het wordt opgesteld vóór productie.
+- Het platform meldt een lek zonder onnodige vertraging aan de betrokken ondernemingen. De onderneming is als verantwoordelijke degene die binnen 72 uur meldt bij de Autoriteit Persoonsgegevens en zo nodig bij haar klanten. De verwerkersovereenkomst legt deze verdeling vast.
+- De auditlog moet achteraf kunnen aantonen welke gegevens van welke onderneming zijn geraakt.
+
+## 10. Ontwikkelproces
+
+- De tien ontwikkelregels in [`CLAUDE.md`](../CLAUDE.md) gelden voor elke wijziging.
+- Wijzigingen aan authenticatie, autorisatie, tenantisolatie, bestanden, facturatie en migraties krijgen een beoordeling door een tweede paar ogen.
+- De verplichte isolatietests draaien in CI bij elke wijziging en blokkeren samenvoegen als ze falen.
+- Ontwikkel- en testomgevingen bevatten geen echte klantgegevens. Testgegevens zijn verzonnen.
+- Productiegegevens worden niet gekopieerd naar een andere omgeving.
+- Vóór de eerste productiegang: een onafhankelijke beveiligingstoets van in ieder geval tenantisolatie, bestandstoegang en authenticatie.
+
+## 11. Controlelijst vóór productie
+
+- [ ] Verwerkersovereenkomst beschikbaar en getekend door de eerste onderneming.
+- [ ] DPIA uitgevoerd.
+- [ ] Privacyverklaring voor het platform en een sjabloon voor ondernemingen.
+- [ ] Toestemmingsteksten vastgesteld en van een versie voorzien.
+- [ ] Lijst van subverwerkers met locatie van verwerking.
+- [ ] Bewaartermijnen vastgesteld (D-112) en technisch ingericht.
+- [ ] Export en verwijdering getest van begin tot eind, inclusief bestanden.
+- [ ] Draaiboek datalekken opgesteld.
+- [ ] Isolatietests slagen; onafhankelijke beveiligingstoets uitgevoerd.
+- [ ] Hersteltest van backups geslaagd; zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
+
+## 12. Open punten
+
+- Bewaartermijnen per soort gegeven (D-112).
+- Ondersteuningstoegang door platformbeheer (D-111).
+- Versleuteling op veldniveau voor de gevoeligste gegevens, bovenop versleutelde opslag: afweging tussen bescherming en doorzoekbaarheid, te maken in P2.
+- Behandeling van berichten bij een verwijderverzoek (P7).
+- Minderjarige klanten.
+- E-mail- en pushleveranciers en waar zij gegevens verwerken (D-110).

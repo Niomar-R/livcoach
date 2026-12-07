@@ -1,0 +1,386 @@
+# SaaS-architectuur LivCoach
+
+Dit document beschrijft de applicatiearchitectuur van LivCoach (werknaam): de drie applicaties, de gedeelde backend als modulaire monoliet, de regels voor modulegrenzen, interne events en achtergrondtaken, de API-conventies, de tenantcontext in de applicatielaag, realtime communicatie, bestandsopslag, observability en de teststrategie. Het document is de bron van waarheid voor de structuur van de code vanaf P1. Het beschrijft geen implementatie. De databasekant van tenantisolatie (RLS, databaserol, `SET LOCAL`) staat in [DATABASE_DESIGN.md](DATABASE_DESIGN.md); accounts, rollen en rechten staan in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md); vastgestelde beslissingen en open punten staan in [DECISIONS.md](DECISIONS.md).
+
+Conventie in dit document: wat uit het productfundament (`docs/bron/PRODUCTFUNDAMENT.md`) of het goedgekeurde P0-plan komt, is vastgesteld. Alles wat als **voorstel** is aangeduid, is een ontwerpvoorstel dat nog moet worden vastgelegd in [DECISIONS.md](DECISIONS.md). Code, tabelnamen, API-paden en modulenamen zijn in het Engels, de toelichting in het Nederlands.
+
+## 1. Overzicht
+
+### 1.1 Drie applicaties en één backend
+
+| Onderdeel | Map | Technologie | Doelgroep | Verantwoordelijkheid |
+|---|---|---|---|---|
+| SaaS Control Plane | `apps/admin` | Next.js + React | Platformbeheerders | Ondernemingen, abonnementen, modules, platforminstellingen, monitoring, audit |
+| Trainer Web | `apps/web` | Next.js + React | Trainers en medewerkers van een onderneming | Dashboard, klanten, trainingen, voeding, voortgang, berichten, planning, facturatie, instellingen |
+| Klantenapp | `apps/mobile` | React Native | Klanten van een onderneming | Home, Training, Voeding, Voortgang, Berichten; aanvullend afspraken, documenten, profiel en facturen |
+| Backend | `apps/api` | NestJS + TypeScript | Alle drie de applicaties | API, bedrijfslogica, identity, autorisatie, integraties |
+| Workers | `services/workers` | NestJS-context + BullMQ | Intern | Achtergrondtaken, outbox-relay, imports, PDF-generatie, notificaties |
+
+Vaste uitgangspunten uit het fundament:
+
+- De drie applicaties gebruiken dezelfde REST API. Er komt geen afzonderlijke businesslogica in de mobiele app of in de Next.js-applicaties (ontwikkelregel 5). Financiële berekeningen gebeuren nooit uitsluitend in de frontend (regel 6).
+- Er is één gedeelde iOS- en Android-app voor alle ondernemingen. Tenantkeuze bij login staat uitgewerkt in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md).
+- De navigatie in Trainer Web en de beschikbare API's worden per onderneming bepaald door geactiveerde modules en gebruikersrechten. Het uitschakelen van een module verbergt dus niet alleen een menu-item, maar blokkeert ook de bijbehorende endpoints en gegevens (zie paragraaf 4.8).
+- De SaaS-beheerder beheert ondernemingen zonder automatisch toegang tot de inhoud van persoonlijke klantdossiers.
+
+### 1.2 Repository-indeling
+
+De indeling volgt hoofdstuk 5.5 van het fundament. De root-map is `livcoach/`; de package-scope is `@livcoach/*`; tooling is pnpm workspaces met Turborepo.
+
+```
+livcoach/
+├── apps/
+│   ├── admin/          Control Plane (Next.js)
+│   ├── web/            Trainer Web (Next.js)
+│   ├── mobile/         Klantenapp (React Native)
+│   └── api/            NestJS-backend
+├── packages/
+│   ├── shared-types/   Gedeelde types en Zod-schema's
+│   ├── api-client/     Getypeerde API-client
+│   ├── domain/         Pure domeinlogica zonder I/O
+│   └── design-system/  Platformmerk en tenant-brandingtokens
+├── services/
+│   └── workers/        BullMQ-workers
+├── infrastructure/
+│   ├── docker/
+│   ├── kubernetes/
+│   ├── helm/
+│   └── monitoring/
+├── database/
+│   ├── migrations/
+│   └── seeds/
+├── docs/
+└── tests/
+```
+
+De Kubernetes-configuratie voor ArgoCD komt in een afzonderlijke deploymentrepository (ontwerp in [INFRASTRUCTURE.md](INFRASTRUCTURE.md)); die valt buiten deze repository en buiten P0.
+
+Voorstellen voor de rol van de pakketten (niet in het fundament uitgewerkt):
+
+- `packages/shared-types`: request- en response-types en Zod-schema's die zowel de backend als de clients gebruiken. De OpenAPI-specificatie van `apps/api` blijft de contractbron.
+- `packages/api-client`: wordt gegenereerd uit de OpenAPI-specificatie, zodat web en mobiel dezelfde getypeerde client gebruiken.
+- `packages/domain`: pure functies zonder database of netwerk, bijvoorbeeld de voedingsberekeningen uit [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md). De backend en workers gebruiken deze logica. De frontends tonen door de server berekende waarden en berekenen zelf niets dat bindend is.
+- `packages/design-system`: componenten en tokens volgens [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
+## 2. Modulaire monoliet
+
+### 2.1 Principes
+
+De backend is één NestJS-applicatie met één deployment en één centrale PostgreSQL-database. De domeinen zijn gescheiden in modules. Elke module heeft eigen services, repositories, validatie, rechten en tests. Er zijn geen microservices in de eerste versie. Interne events en achtergrondworkers vangen zware of vertraagde taken op.
+
+De directorystructuur per module (voorstel):
+
+```
+apps/api/src/modules/<module>/
+├── <module>.module.ts
+├── api/            Controllers, DTO's, OpenAPI-decorators
+├── application/    Services, use cases, event handlers
+├── domain/         Entiteiten, waardeobjecten, domeinregels
+├── infrastructure/ Repositories, adapters (Prisma, externe diensten)
+├── public/         Publieke interface en events (de enige import-ingang voor andere modules)
+└── tests/
+```
+
+### 2.2 Regels voor modulegrenzen
+
+1. Een module mag een andere module alleen aanroepen via diens publieke interface (`public/`) of via interne events. Imports uit `application/`, `domain/` of `infrastructure/` van een andere module zijn niet toegestaan.
+2. Een module leest en schrijft uitsluitend zijn eigen tabellen. Een andere module benadert die tabellen nooit rechtstreeks, ook niet voor een leesquery of een join. Er worden geen Prisma-modellen van een andere module geïmporteerd.
+3. Verwijzingen tussen modules zijn identifiers (bijvoorbeeld een `client_id` in een trainingstoewijzing). Gegevens van de andere module worden opgehaald via diens publieke interface.
+4. Afhankelijkheden vormen een gerichte graaf zonder cycli. Waar twee modules elkaar nodig hebben, loopt één richting via een event.
+5. Een afhankelijkheid van een domeinmodule op een infrastructuurdienst (e-mail, push, externe voedingsbron, Moneybird) loopt via een poort (interface) die de consumerende module definieert. De implementatie leeft in de module Integrations. Daarmee blijft ontwikkelregel 8 (geen externe integratie zonder adapter en foutafhandeling) afdwingbaar op één plek.
+6. Tenantisolatie is geen verantwoordelijkheid van de module zelf: elke databasetoegang verloopt via de gedeelde tenanttransactie (paragraaf 5) en RLS (zie [DATABASE_DESIGN.md](DATABASE_DESIGN.md)). Een module die een tenantgebonden tabel toevoegt, volgt ontwikkelregel 4.
+7. Elke module moet zelfstandig testbaar zijn (regel 10): met een testmodule waarin afhankelijkheden door fakes of de publieke interfaces worden ingevuld.
+
+Afdwingen (voorstel): een lintregel of dependency-analyse in CI (bijvoorbeeld `eslint-plugin-boundaries` of `dependency-cruiser`) die verboden imports en cycli laat falen; een test die controleert dat Prisma-modellen alleen binnen de eigen module worden gebruikt.
+
+### 2.3 De vijftien modules
+
+De lijst komt uit hoofdstuk 3.2 van het fundament. De toewijzing van tabellen aan modules is een voorstel op hoofdlijn, afgeleid van hoofdstuk 4; de definitieve tabelontwerpen, relaties en constraints staan in [DATABASE_DESIGN.md](DATABASE_DESIGN.md). De kolom "Mag afhangen van" geeft de toegestane afhankelijkheden via publieke interfaces; events zijn daarin niet opgenomen (paragraaf 3).
+
+| Module | Verantwoordelijkheid | Eigen tabellen (hoofdlijn) | Mag afhangen van |
+|---|---|---|---|
+| Identity | Accounts per onderneming, authenticatie, sessies, wachtwoordherstel, uitnodigingen; platformbeheerders met eigen sessies (details in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md)) | `users`, `user_sessions`, `password_reset_tokens`, tabel voor platformbeheerders (naam in IDENTITY_ACCESS.md) | Tenants |
+| Tenants | Ondernemingen, status (aanmaken, activeren, blokkeren), instellingen, branding | `tenants`, `tenant_settings`, `tenant_branding` | geen |
+| Subscriptions | Abonnementsplannen, abonnementen, limieten, module-entitlements | `subscription_plans`, `subscriptions`, `module_entitlements` | Tenants |
+| Access Control | RBAC, tenantpolicies, rechtencontrole, audit- en beveiligingsgebeurtenissen (toewijzing audit voorstel, zie Open punten) | `roles`, `permissions`, `user_roles`, `audit_logs`, `security_events` | Identity, Subscriptions |
+| CRM | Klantdossiers, intake, doelen, notities, documenten, voorkeuren, toestemmingen, statusgeschiedenis | `clients`, `client_profiles`, `client_goals`, `client_intakes`, `intake_answers`, `client_notes`, `client_documents`, `client_preferences`, `client_consents`, `client_status_history` | Files |
+| Training | Oefeningendatabase, templates, schema's, versies, toewijzingen, uitgevoerde trainingen | De tabellen uit 4.3 van het fundament (`exercises` tot en met `workout_set_logs`) | CRM, Files |
+| Nutrition | Drie datalagen, recepten, maaltijden, alternatieven, voedingsschema's, voorkeuren, dagboek, water | De tabellen uit 4.4 (zie [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md)) | CRM, Files |
+| Progress | Metingen, lichaamsmetingen, voortgangsfoto's, doelen, tussendoelen, notities, zichtbaarheid voor de klant | De tabellen uit 4.5 | CRM, Files |
+| Communication | Gesprekken, deelnemers, berichten, bijlagen, realtime | `conversations`, `conversation_participants`, `messages`, `message_attachments` | CRM, Files |
+| Scheduling | Interne planning van de trainer, afspraken, herinneringen (geen openbare boekingsagenda in de MVP) | `appointments`, `appointment_reminders` | CRM |
+| Finance | Eigen facturatie, nummering, creditnota's, betalingen, financiële instellingen | `customer_billing_profiles`, `invoices`, `invoice_lines`, `invoice_sequences`, `invoice_documents`, `credit_notes`, `payments`, `payment_allocations`, `payment_methods`, `financial_settings` | CRM, Files |
+| Integrations | Adapterframework en implementaties voor externe diensten (Moneybird, voedingsbronnen, e-mail, push); per-tenant configuratie | `accounting_integrations`, `external_invoice_mappings` (voorstel; eigenaar kan ook Finance zijn) | Tenants, poorten van Nutrition, Finance en Notifications |
+| Notifications | Meldingsvoorkeuren, sjablonen, bezorging via kanalen | `notification_preferences`, `notification_templates`, `notification_deliveries` | Identity, CRM; kanalen via poorten |
+| Reporting | Rapportages en afgeleide leesmodellen over meerdere domeinen; geen schrijfrechten op andere modules | Geen eigen brontabellen (voorstel: alleen leesmodellen of views) | Publieke leesinterfaces van CRM, Training, Nutrition, Progress, Finance |
+| Files | Bestandsmetadata, toegangsverlening, ondertekende URL's, koppeling met object storage | `file_assets`, `file_access_grants` | Access Control |
+
+Aanvullende opmerkingen:
+
+- Een module hangt niet af van Reporting. Niets hangt af van Notifications of Integrations anders dan via een poort of event.
+- De tabellen `data_export_jobs` en `data_deletion_jobs` (hoofdstuk 4.8) hebben geen vanzelfsprekende eigenaar; zie Open punten.
+- `food_import_jobs` is eigendom van Nutrition. De import zelf draait als BullMQ-job die via de poort van Nutrition de adapter uit Integrations aanroept.
+- Vermijden van cycli: `Tenants` heeft geen afhankelijkheden. De verwijzing van `tenant_branding` naar een logobestand is een `file_asset`-identifier; Files meldt een geslaagde upload via een event, zodat Tenants niet van Files hoeft af te hangen.
+- Tenantgebonden en platformbrede tabellen worden per tabel gemarkeerd in [DATABASE_DESIGN.md](DATABASE_DESIGN.md). Onder meer `permissions`, `subscription_plans` en voedingslaag 1 en 2 hebben geen `tenant_id`.
+
+### 2.4 Gelaagdheid (voorstel)
+
+Voor het begrip van de afhankelijkheden gelden drie lagen. Een module hangt alleen af van modules in dezelfde of een lagere laag.
+
+1. Fundament: Tenants, Identity, Subscriptions, Access Control, Files.
+2. Domein: CRM, Training, Nutrition, Progress, Communication, Scheduling, Finance.
+3. Ondersteunend: Notifications, Integrations, Reporting. Integrations en Notifications bedienen domeinmodules via poorten (omgekeerde afhankelijkheid, regel 5 in paragraaf 2.2).
+
+## 3. Interne events en achtergrondtaken
+
+### 3.1 Synchroon of via de queue
+
+| Situatie | Mechanisme | Reden |
+|---|---|---|
+| Leesactie bij een andere module (bijvoorbeeld "bestaat deze klant in deze tenant?") | Synchrone aanroep van de publieke interface | Direct antwoord nodig, geen neveneffect |
+| Invariant die in dezelfde databasetransactie moet kloppen | Synchrone aanroep binnen de transactie | Consistentie, anders ontstaan tussentoestanden |
+| Neveneffect dat niet bij de gebruiker hoeft te wachten (melding sturen, audit-aanvulling, afgeleide gegevens bijwerken) | Intern event via outbox, verwerkt door een BullMQ-worker | Ontkoppeling en betrouwbaarheid |
+| Trage of onbetrouwbare externe aanroep (Moneybird, e-mail, push, voedingsbron) | BullMQ-job met retry en backoff | Mag de request niet blokkeren of laten falen |
+| Zware verwerking (PDF's genereren, imports, data-export en -verwijdering, rapportages) | BullMQ-job | Rekentijd en isolatie van de API |
+| Geplande taken (herinneringen, opschoning, periodieke synchronisatie) | Herhaalde BullMQ-job | Geen aparte scheduler nodig |
+
+Regel: een request slaagt of faalt op basis van de eigen module. Een mislukte neveneffect-job mag nooit een reeds bevestigde request ongedaan maken; de job wordt herhaald of belandt in een dead-letter-queue met alarm.
+
+### 3.2 Eventmodel (voorstel)
+
+Een event heeft een vaste envelop: `id` (UUID), `type` (`<module>.<entiteit>.<actie>`, bijvoorbeeld `finance.invoice.issued`), `version`, `tenantId`, `occurredAt`, `actor` en een `payload` met bij voorkeur alleen identifiers en de benodigde minimale gegevens. Gezondheidsgegevens en andere gevoelige inhoud staan niet in events of logs; de consument haalt ze zo nodig op via de publieke interface.
+
+Voorbeelden van events die uit het fundament volgen:
+
+- `client.status.changed`, `workout.session.completed`
+- `nutrition.food_item.version_published`, `nutrition.meal_option.needs_review` (zie [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md))
+- `finance.invoice.issued`, `finance.payment.registered`, `finance.credit_note.issued`
+- `files.file.uploaded`, `tenants.tenant.status_changed`, `subscriptions.entitlement.changed`
+
+### 3.3 Betrouwbaarheid: outbox-patroon (voorstel)
+
+Redis is geen bron van waarheid. Een event dat uitsluitend in Redis wordt gezet nadat de databasetransactie is gecommit, kan verloren gaan; een event dat vóór de commit wordt gepubliceerd, kan naar een transactie verwijzen die uiteindelijk terugrolt. Voorgesteld wordt daarom het transactionele outbox-patroon:
+
+1. De module schrijft de toestandswijziging en een outboxrecord in dezelfde databasetransactie. Het outboxrecord is tenantgebonden en valt onder RLS.
+2. Een relay-worker leest onverwerkte outboxrecords (met `FOR UPDATE SKIP LOCKED`), zet er een BullMQ-job voor in en markeert het record als verzonden.
+3. Aflevering is at-least-once. Consumenten moeten dubbele aflevering aankunnen (zie 3.4).
+4. Verwerkte of verlopen outboxrecords worden volgens een bewaarbeleid opgeruimd.
+
+De tabelnaam en kolommen horen in [DATABASE_DESIGN.md](DATABASE_DESIGN.md); in dit document wordt het werkende begrip "outbox" gebruikt.
+
+### 3.4 Idempotente jobs
+
+- Elke job heeft een deterministische `jobId` (bijvoorbeeld afgeleid van event-id plus handler) zodat dubbel inplannen niet leidt tot dubbele uitvoering.
+- Een handler is idempotent op het resultaat: dezelfde invoer levert na herhaling dezelfde eindtoestand op, via natuurlijke sleutels, unieke constraints of een verwerkingsregister ("inbox") per handler en event-id.
+- Externe aanroepen gebruiken waar mogelijk de idempotentiemogelijkheden van de externe dienst; anders wordt het externe resultaat vastgelegd (bijvoorbeeld `external_invoice_mappings`) voordat de job als geslaagd geldt.
+- Retries met exponentiële backoff en een maximum; daarna een dead-letter-queue met alert. Foutafhandeling is verplicht voor elke integratie (regel 8).
+- De jobpayload bevat `tenantId` en het event- of entiteit-id. De worker zet de tenantcontext zelf op (paragraaf 5.4). Een job zonder `tenantId` is alleen toegestaan als expliciet platformbreed gemarkeerd (bijvoorbeeld imports in voedingslaag 2).
+- Zware of langlopende jobs zijn onderbreekbaar en hervatbaar; een herstart van een worker veroorzaakt geen dubbele of half toegepaste resultaten.
+
+### 3.5 Redis en BullMQ
+
+Redis wordt gebruikt voor BullMQ, rate limiting, cache (bijvoorbeeld entitlements) en realtime-fanout. Omdat BullMQ-jobs in Redis staan, is de persistentie-instelling van Redis een infrastructuurkeuze (zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md)). Door de outbox in PostgreSQL kan een verloren Redis-toestand worden hersteld door onverwerkte outboxrecords opnieuw in te plannen.
+
+## 4. API-conventies
+
+### 4.1 Basis
+
+- Alle routes staan onder `/api/v1/`, zoals in hoofdstuk 3.3 van het fundament: `auth`, `tenants`, `clients`, `intakes`, `exercises`, `workout-plans`, `workouts`, `food`, `recipes`, `nutrition-plans`, `measurements`, `progress`, `messages`, `appointments`, `invoices`, `payments`, `integrations`. Nieuwe resourcegroepen worden bij de bijbehorende fase toegevoegd en in OpenAPI vastgelegd.
+- REST met JSON. Resourcenamen in het Engels, meervoud, kebab-case in paden; velden in JSON in `camelCase` (voorstel; de databasekolommen blijven `snake_case`).
+- De Control Plane (`apps/admin`) gebruikt dezelfde API; de routes voor platformbeheer staan onder een eigen prefix met eigen autorisatie (voorstel: `/api/v1/platform/...`, uitwerking in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md)).
+
+### 4.2 OpenAPI en versiebeheer
+
+- De OpenAPI-specificatie wordt uit de NestJS-code gegenereerd en is de contractbron voor `packages/api-client`. CI controleert dat de specificatie actueel is en breaking changes zichtbaar maakt.
+- Versie in het pad (`/api/v1`). Toevoegingen die achterwaarts compatibel zijn (nieuwe optionele velden, nieuwe endpoints) blijven binnen `v1`. Een breaking change krijgt `v2`, met een overgangsperiode waarin beide bestaan. Een gedeprecieerd endpoint krijgt een waarschuwingsheader.
+- Omdat één gedeelde mobiele app in de winkels staat en gebruikers niet direct updaten, moet de API oudere appversies blijven ondersteunen. Het minimale ondersteuningsbeleid is een open punt (zie Open punten). Voorstel: de client meldt zijn appversie in een header, zodat de server een verplichte update kan afdwingen.
+
+### 4.3 Validatie
+
+Alle invoer wordt centraal aan de serverkant gevalideerd (Zod of DTO-validatie, zoals in 3.1 van het fundament) voordat de handler wordt bereikt. Onbekende velden worden geweigerd. Validatie in de frontend is een gebruikersgemak en geen beveiliging. Domeinregels (bijvoorbeeld tolerantiecontrole van een maaltijdalternatief) worden in de domeinlaag afgedwongen, niet alleen in DTO's.
+
+### 4.4 Foutformaat (voorstel)
+
+Alle fouten hebben dezelfde gestructureerde vorm, bijvoorbeeld volgens het patroon van RFC 9457 (problem details):
+
+```json
+{
+  "type": "https://docs.livcoach.invalid/errors/validation_failed",
+  "code": "validation_failed",
+  "status": 422,
+  "title": "De invoer is ongeldig.",
+  "detail": "Eén of meer velden voldoen niet aan de eisen.",
+  "requestId": "c3b2...",
+  "errors": [{ "field": "quantityGrams", "code": "too_small", "message": "Moet groter zijn dan 0." }]
+}
+```
+
+`code` is een stabiele, Engelstalige machinecode; `title` en `detail` zijn voor mensen en mogen worden gelokaliseerd. Er lekken geen interne details (stacktraces, SQL, bestaan van objecten in andere tenants). Een object van een andere tenant levert dezelfde `404 not_found` als een niet-bestaand object. Het domein `type` is een placeholder tot de domeinnaam is vastgesteld (zie [DECISIONS.md](DECISIONS.md)).
+
+Statuscodes (voorstel): 400 ongeldige aanvraag, 401 niet geauthenticeerd, 403 geen recht of module uitgeschakeld, 404 niet gevonden (ook bij andere tenant), 409 conflict of idempotency-botsing, 422 validatiefout, 429 rate limit.
+
+### 4.5 Paginering, filtering en sortering (voorstel)
+
+Lijsten gebruiken cursorpaginering (`limit`, `cursor`), met een standaardlimiet en een maximum (bijvoorbeeld 25 en 100; definitieve waarden bij implementatie). Het antwoord bevat `items` en `nextCursor`. Sortering en filtering via expliciet toegestane queryparameters per endpoint. Totalen worden alleen op verzoek geleverd, omdat ze duur zijn.
+
+### 4.6 Tenant-scoping
+
+De tenant wordt altijd afgeleid uit de geauthenticeerde sessie, nooit uit een pad, query of body die de client kan manipuleren. Een `tenantId` in een request wordt genegeerd of geweigerd. Identifiers in paden en body's (bijvoorbeeld een `clientId`) worden altijd binnen de tenantcontext opgezocht; een gemanipuleerde identifier levert `404` (acceptatietest "API-aanroepen met gemanipuleerde identifiers geven geen toegang"). Uitwerking in paragraaf 5.
+
+### 4.7 Rate limiting
+
+Rate limiting werkt op twee niveaus: bij de ingress (grove bescherming per IP, zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md)) en in de applicatie met Redis-tellers per IP, per gebruiker en per tenant. Authenticatie-endpoints (login, wachtwoordherstel, uitnodigingen) krijgen strengere limieten. Bij overschrijding volgt `429` met `Retry-After`. De concrete limieten worden bij P1 vastgesteld en zijn configureerbaar. Rate-limiteroverschrijdingen op authenticatie worden als `security_events` vastgelegd.
+
+### 4.8 Module-entitlement-controle per endpoint
+
+Elk endpoint hoort bij precies één module (`module_key`, uit `module_entitlements`). Een declaratieve decorator (voorstel: `@RequiresModule('nutrition')`) en een globale guard controleren of de module voor de tenant is ingeschakeld, vóór de handler wordt uitgevoerd. Een endpoint zonder module-declaratie is een fout die CI opvangt (test die alle routes doorloopt).
+
+- Uitgeschakelde module: `403` met `code: module_disabled`, en dezelfde blokkade voor websocket-kanalen, workers en events. De gegevens blijven bewaard; uitschakelen is geen verwijderen.
+- De trainer moet ongebruikte functionaliteit zelf kunnen uitschakelen (hoofdstuk 2.2 van het fundament). Voorstel: de effectieve toegang is de combinatie van de entitlement die de platformbeheerder toekent en een instelling van de onderneming; de uitwerking staat in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md).
+- Entitlements worden in Redis gecached met invalidatie via het event `subscriptions.entitlement.changed`. De databron blijft leidend.
+- Naast moduletoegang volgt autorisatie per endpoint (RBAC en tenantpolicies, zie [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md)).
+
+### 4.9 Idempotency-Key
+
+Voor financiële en synchronisatieacties accepteert de API de header `Idempotency-Key` (UUID). Verplicht voor onder meer: een factuur definitief uitgeven, een creditnota uitgeven, een betaling registreren of toewijzen, het indienen van een uitgevoerde training (`workout_sessions`, `workout_set_logs`) en het indienen van voedingsdagboekregels vanuit een offline-synchronisatie.
+
+Gedrag (voorstel):
+
+- De sleutel geldt binnen de combinatie tenant + gebruiker + endpoint. Dezelfde sleutel met dezelfde inhoud levert het eerder opgeslagen antwoord op, zonder opnieuw uit te voeren.
+- Dezelfde sleutel met afwijkende inhoud levert `409` (of `422`, vast te leggen bij implementatie). Een gelijktijdige tweede aanvraag terwijl de eerste loopt, levert `409` met `Retry-After`.
+- Het idempotentieregister wordt in dezelfde databasetransactie vastgelegd als het effect, zodat er geen tussentoestand ontstaat.
+- Bewaartermijn minimaal zolang een client kan blijven herhalen (voorstel: ten minste 24 uur, voor synchronisatie langer).
+- Bij synchronisatieacties komt daar een door de client gegenereerde, stabiele identifier van de registratie bij, zodat een dubbele inzending ook zonder header geen dubbele registratie oplevert (acceptatietest "Dubbele inzendingen veroorzaken geen dubbele trainingsregistraties").
+- Voor betalingen komt externe idempotentie bij: een betaalmelding van een provider wordt op de externe referentie ontdubbeld (acceptatietest "Dubbele betaalmeldingen veroorzaken geen dubbele verwerking"; uitwerking in [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md)).
+
+### 4.10 Volgorde van de requestverwerking
+
+1. Ingress: TLS, grove rate limiting.
+2. Request-ID en logcontext.
+3. Rate limiting in de applicatie.
+4. Authenticatie: sessie valideren, actor bepalen.
+5. Tenantcontext opzetten uit de sessie (paragraaf 5).
+6. Autorisatie: RBAC en tenantpolicies.
+7. Module-entitlement.
+8. Validatie van invoer.
+9. Idempotentiecontrole (waar vereist).
+10. Handler binnen een tenanttransactie.
+11. Gestructureerd antwoord of foutformaat.
+
+## 5. Tenantcontext door de hele request
+
+Tenantisolatie in LivCoach rust op drie onafhankelijke lagen: tenant-ID op alle ondernemingsgebonden gegevens, RLS in de database en server-side autorisatie. Deze paragraaf beschrijft de applicatielaag; de databasekant staat in [DATABASE_DESIGN.md](DATABASE_DESIGN.md), de sessie- en loginkant in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md).
+
+### 5.1 Van sessie naar request-context
+
+1. De client authenticeert zich binnen één onderneming; het account is tenantgebonden (combinatie onderneming + e-mailadres is uniek). De sessie legt de `tenant_id` vast en de client kan die niet wisselen.
+2. Een globale authenticatieguard valideert de sessie en bepaalt het actortype: tenantgebruiker, platformbeheerder of systeem (worker).
+3. Een request-context (in Node via `AsyncLocalStorage`, bijvoorbeeld met `nestjs-cls`) bevat `tenantId`, `userId`, `sessionId`, rollen, `actorType` en `requestId`. Alleen de guard zet de context; handlers lezen hem alleen.
+4. Code die buiten een request draait (workers, geplande taken) bouwt dezelfde context uit de jobpayload.
+
+### 5.2 Van request-context naar databasetransactie
+
+Elke databasetoegang van een tenantgebonden gebruiker loopt via één gedeelde tenanttransactie: een wrapper om Prisma die binnen één transactie de tenant zet (in PostgreSQL via `set_config(..., true)`, het equivalent van `SET LOCAL`) en daarna pas de query's van de handler uitvoert. De RLS-policies in de database lezen die waarde. De details (rolnaam, instellingsnaam, policies, gedrag bij connection pooling in transaction mode) staan in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+
+Consequenties voor de applicatielaag:
+
+- De applicatie verbindt met een niet-eigenaar databaserol, zodat RLS niet kan worden omzeild.
+- Een query buiten de wrapper heeft geen tenantwaarde en levert dankzij standaard-weigeren geen rijen op en geen schrijfrechten. Het is een fout, geen datalek. Een lintregel of runtimecontrole verbiedt het direct gebruiken van de ruwe Prisma-client buiten de wrapper (voorstel).
+- Langlopende externe aanroepen (HTTP, S3) horen buiten de transactie te staan om verbindingen niet te blokkeren.
+- Tabellen zonder `tenant_id` (voedingslaag 1 en 2, `permissions`, `subscription_plans`) worden zonder tenantwaarde benaderd; schrijftoegang daartoe heeft alleen de platformrol.
+- Platformbeheerders hebben een eigen actortype en eigen sessies, en geen leesrecht op klantdossiers (zie [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md)).
+
+### 5.3 Autorisatie in de applicatielaag
+
+RLS is het vangnet, niet de enige controle. Elk endpoint controleert server-side rol, tenantpolicy en module-entitlement (paragraaf 4.8). Objectniveau-regels (een klant ziet alleen eigen gegevens; wat een klant van zijn voortgang mag zien volgt uit `progress_visibility`) horen in de domeinlaag van de betreffende module.
+
+### 5.4 Workers en events
+
+Een job draagt `tenantId` en bouwt dezelfde tenanttransactie op. Een worker leidt de tenant nooit af uit gegevens van een andere tenant. Platformbrede jobs (bijvoorbeeld voedingsimports in laag 2) draaien met de platformcontext en schrijven nooit in tenantgebonden tabellen zonder tenantwaarde.
+
+### 5.5 Logging en tracing
+
+`tenantId`, `userId` en `requestId` komen in elke logregel en elke trace. Er worden geen persoonsgegevens, gezondheidsgegevens, tokens of wachtwoorden gelogd (zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md)).
+
+## 6. Realtime (WebSocket)
+
+Chat en pushmeldingen vallen na de kern-MVP (zie [ROADMAP.md](ROADMAP.md)). De architectuur houdt er wel rekening mee:
+
+- Een WebSocket-gateway binnen `apps/api`, geautoriseerd bij de handshake met dezelfde sessie als REST. De tenant en de rechten volgen uit de sessie, niet uit client-input.
+- Kanalen zijn tenant- en gespreksgebonden (voorstel: `tenant:{tenantId}:conversation:{conversationId}`); abonneren vereist een autorisatiecontrole op deelname aan het gesprek.
+- Meerdere API-replicas delen events via Redis (pub/sub-adapter).
+- WebSocket is een kanaal voor signalering en niet de bron van waarheid: berichten worden via REST opgeslagen; na een verbindingsverlies herstelt de client via REST. Dat sluit aan bij de eis van betrouwbare berichten.
+- De module-entitlement geldt ook voor het realtime kanaal.
+
+## 7. Bestandsopslag
+
+- S3-compatible, self-hosted object storage. De concrete oplossing is een open punt voor P0/P1 en wordt vastgelegd in [DECISIONS.md](DECISIONS.md); de applicatie spreekt alleen de S3-interface, zodat de keuze vervangbaar blijft.
+- Alle gevoelige bestanden zijn privé. De database bevat metadata en verwijzingen (`file_assets`, `file_access_grants`), nooit openbare bestandslocaties.
+- Toegang loopt altijd via de API: de applicatie controleert tenant, rol en eigendom (en `file_access_grants` waar van toepassing) en geeft dan een kortlevende ondertekende URL uit. De levensduur is kort (voorstel: seconden tot enkele minuten; definitief in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md)).
+- Objectsleutels bevatten de tenant als prefix (voorstel: `tenants/{tenantId}/...`) en zijn niet raadbaar. De bucket is niet publiek bereikbaar; storage is alleen bereikbaar via geautoriseerde services (netwerkregels in [INFRASTRUCTURE.md](INFRASTRUCTURE.md)).
+- Uploads: voorstel is een door de API uitgegeven ondertekende upload met beperkingen op grootte en type, gevolgd door een bevestiging; de status van een bestand is pas "beschikbaar" na bevestiging.
+- Versiebeheer en backups van objecten volgen [INFRASTRUCTURE.md](INFRASTRUCTURE.md). Het verwijderen van bestanden bij gegevensverwijdering loopt via `data_deletion_jobs`.
+- Of bestanden op virussen worden gescand is niet vastgesteld (zie Open punten).
+
+## 8. Observability
+
+| Onderdeel | Technologie | Toepassing |
+|---|---|---|
+| Metrics | Prometheus, dashboards in Grafana | Request-rate, fouten en latentie per route; queue-diepte en jobfouten; databaseverbindingen; Redis; entitlement- en idempotentietreffers |
+| Logging | Loki | Gestructureerde JSON-logs met `requestId`, `tenantId`, `userId`; geen persoonsgegevens of gezondheidsgegevens |
+| Tracing | OpenTelemetry | Doorlopende trace van request naar database en naar workers; `traceparent` meegegeven in jobmetadata en events |
+| Health | `/health` (aanwezig vanaf P0), later aparte liveness en readiness | Kubernetes-probes; readiness controleert database en Redis |
+
+Opmerkingen: tenant-ID als metriclabel verhoogt de cardinaliteit; gebruik het spaarzaam (voorstel: alleen in logs en traces, niet in standaard Prometheus-labels). Alerts voor dead-letter-queues, mislukte backups, mislukte restoretests en stijgende foutpercentages worden uitgewerkt bij P9 en in [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
+
+## 9. Teststrategie
+
+Elke module moet zelfstandig testbaar zijn (regel 10). Lagen:
+
+1. **Unit-tests per module** (Vitest): domeinregels, berekeningen (zoals de voedingsengine), policies, mapping. Zonder database of netwerk waar mogelijk; `packages/domain` is volledig puur testbaar.
+2. **Integratietests met een echte PostgreSQL** (en Redis waar nodig): geen database-mocks voor repositories en tenantisolatie. De tests draaien met dezelfde niet-eigenaar rol en dezelfde migraties als productie, zodat RLS daadwerkelijk wordt geraakt.
+3. **Verplichte tenantisolatietests** (uit hoofdstuk 7.1), bij elke fase geldend voor nieuwe tenantgebonden tabellen en endpoints:
+   - gebruiker A kan geen klant van B opvragen;
+   - gebruiker A kan geen bestanden van B openen;
+   - API-aanroepen met gemanipuleerde identifiers geven geen toegang;
+   - database-RLS voorkomt ongeautoriseerde toegang, ook bij rechtstreekse query's met de applicatierol zonder of met een verkeerde tenantwaarde.
+   Aanvullend (voorstel): een catalogustest die controleert dat elke tabel met `tenant_id` RLS heeft ingeschakeld en afgedwongen, en dat elke tabel zonder `tenant_id` expliciet als platformbreed is gemarkeerd. Een nieuwe tenanttabel zonder policy laat CI falen (regel 4).
+4. **Contracttests** op de OpenAPI-specificatie; test dat elk endpoint een module-declaratie en een autorisatiedeclaratie heeft.
+5. **Migratietests** met rollbackstrategie (regel 9), met migraties op een kopie van het vorige schema.
+6. **Eventtests**: outbox-relay, dubbele aflevering, herstart tijdens verwerking.
+7. **Architectuurtests**: modulegrenzen en cycli (paragraaf 2.2).
+8. **End-to-end- en acceptatietests** per fase, volgens [ROADMAP.md](ROADMAP.md).
+
+CI draait lint, typecheck, test en build op elke pull request en op `main`. Een fase is pas gereed als de bijbehorende acceptatietests slagen.
+
+## 10. Wat bewust niet
+
+- **Geen Supabase** of andere externe backenddienst in het productontwerp. Backend en autorisatie worden zelf op PostgreSQL gebouwd.
+- **Geen microservices** in de eerste versie: één backenddeployment, één centrale database, gescheiden domeinlogica.
+- **Geen AI-functionaliteit**, geen websitebuilder, geen aparte branded apps (hoofdstuk 8 van het fundament).
+- Geen businesslogica in de frontends (regel 5 en 6).
+
+### 10.1 Pad naar latere afsplitsing
+
+De modulaire monoliet is zo ingericht dat een module later kan worden afgesplitst zonder herschrijving van het platform:
+
+- Modules communiceren alleen via publieke interfaces en events; die interfaces zijn de latere servicegrens.
+- Geen gedeelde tabellen en geen cross-module joins; verwijzingen zijn identifiers.
+- Workers draaien al als afzonderlijk deploybare eenheid (`services/workers`).
+- Voorstel ter voorbereiding: groepeer de tabellen per module in een eigen PostgreSQL-schema, zodat eigendom zichtbaar is en een latere databasesplitsing eenvoudiger wordt. Dit is niet in het fundament vastgesteld.
+- Waarschijnlijke eerste kandidaten (voorstel): Integrations, Notifications en Reporting, vanwege afwijkende belasting en foutgedrag. Afsplitsen gebeurt alleen op grond van gemeten noodzaak en na vastlegging in [DECISIONS.md](DECISIONS.md) (regel 1).
+
+## Open punten
+
+1. **Eigenaar van `audit_logs` en `security_events`**: voorstel Access Control. Te bevestigen in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) en [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md).
+2. **Eigenaar van `data_export_jobs` en `data_deletion_jobs`**: het fundament noemt de tabellen onder "Bestanden en beveiliging" zonder module. Voorstel: Files voor de bestandskant en een orkestrerende rol voor Reporting of Tenants; keuze open.
+3. **Eigenaar van `accounting_integrations` en `external_invoice_mappings`**: Integrations (zoals hier voorgesteld) of Finance.
+4. **SaaS-facturatie aan ondernemingen** (Control Plane "Facturatie"): het fundament noemt het onderdeel, maar kent het geen module of tabel toe. Hergebruik van Finance of een afzonderlijk onderdeel in Subscriptions is open.
+5. **Naam en kolommen van de outbox- en idempotentietabellen**: staan niet in hoofdstuk 4 van het fundament en moeten in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) worden toegevoegd (voorstel).
+6. **Foutformaat, paginering, statuscodes en veldnaamconventie** (paragraaf 4): voorstellen, nog niet vastgesteld.
+7. **Ondersteuningsbeleid voor oudere appversies** en het mechanisme voor verplichte updates.
+8. **Rol van `packages/domain`** en de keuze voor schema's per module in PostgreSQL (paragraaf 1.2 en 10.1).
+9. **Antivirusscan op uploads** en exacte levensduur van ondertekende URL's: te beslissen in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
+10. **Concrete object-storage-oplossing** (P0/P1) en Redis-persistentie: zie [DECISIONS.md](DECISIONS.md) en [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
+11. **Navigatie van de Klantenapp** vermeldt afspraken en facturen als aanvullende schermen terwijl chat na de kern-MVP komt; zie [MOBILE_APP.md](MOBILE_APP.md) en [ROADMAP.md](ROADMAP.md).
+12. **Entitlement per onderneming versus uitschakeling door de trainer**: de combinatie is een voorstel (paragraaf 4.8).

@@ -1,0 +1,271 @@
+# Databaseontwerp
+
+Dit document beschrijft het datamodel van LivCoach: conventies, tenantisolatie, alle tabellen per domein en de constraints die de belangrijkste bedrijfsregels afdwingen. Het is een ontwerp. In P0 worden geen tabellen aangemaakt; elke fase maakt de tabellen van zijn eigen domein aan volgens dit document.
+
+Bron: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFUNDAMENT.md), hoofdstuk 4. Onderdelen die verder gaan dan de bron zijn voorstellen en staan met hun nummer in [DECISIONS.md](DECISIONS.md).
+
+## 1. Uitgangspunten
+
+- Eén PostgreSQL-database met één gedeeld schema (D-021).
+- Elke ondernemingsgebonden tabel heeft een verplichte `tenant_id` en een RLS-policy (D-022, ontwikkelregel 4).
+- De database is de laatste verdedigingslinie. De applicatie controleert rechten; de database maakt het onmogelijk om bij een fout in die controle gegevens van een andere onderneming te raken.
+- Historie gaat niet verloren (ontwikkelregel 7). Wat een klant heeft uitgevoerd of toegewezen heeft gekregen, blijft staan zoals het was.
+- Elke module is eigenaar van zijn eigen tabellen. Een andere module leest of schrijft die tabellen niet rechtstreeks; zie [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md).
+
+## 2. Conventies
+
+| Onderwerp | Regel |
+|---|---|
+| Naamgeving | `snake_case`, tabelnamen in het meervoud, Engels. Prisma-modellen in PascalCase met `@@map`. |
+| Primaire sleutel | `id uuid`, versie 7, gegenereerd door de applicatie (D-064). Tijdgeordend, dus gunstig voor indexen, en niet te raden. |
+| Tijd | `timestamptz`, altijd UTC. Kalenderdatums zonder tijd als `date`. |
+| Standaardkolommen | `created_at`, `updated_at` op elke tabel; `created_by` waar herkomst telt. |
+| Tenantkolom | `tenant_id uuid NOT NULL REFERENCES tenants(id)` op elke tenanttabel, ook op koppeltabellen. |
+| Samengestelde uniciteit | Elke tenanttabel heeft `UNIQUE (tenant_id, id)` (D-063). |
+| Verwijzingen binnen een onderneming | Foreign keys tussen tenanttabellen gebruiken `(tenant_id, x_id) REFERENCES x (tenant_id, id)`. Een rij kan daardoor niet naar een rij van een andere onderneming wijzen, ook niet als de applicatie een verkeerde id doorgeeft. |
+| Indexen | Elke index op een tenanttabel begint met `tenant_id`. |
+| Geld | `bigint` in centen plus `currency char(3)` (D-070). Nooit `float`. |
+| Hoeveelheden en voedingswaarden | `numeric` met vaste schaal. Afronden gebeurt bij weergave, niet bij opslag. |
+| Statusvelden | `text` met een `CHECK`-constraint. Geen PostgreSQL-enums: die zijn lastig backward-compatible te wijzigen. |
+| Verwijderen | Standaard geen fysieke verwijdering van dossier-, trainings-, voedings- en financiële gegevens. Archiveren via `archived_at`. Fysiek verwijderen loopt alleen via `data_deletion_jobs`; zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). |
+| Vrije instellingen | `jsonb` alleen voor instellingen zonder relationele betekenis. Geen bedrijfsgegevens in `jsonb`. |
+| Tokens | Alleen een hash van een token wordt opgeslagen, nooit het token zelf. |
+
+## 3. Tenantisolatie
+
+### 3.1 Databaserollen
+
+| Rol | Gebruik | Rechten |
+|---|---|---|
+| `livcoach_owner` | Alleen migraties | Eigenaar van alle objecten. Wordt niet door de draaiende applicatie gebruikt. |
+| `livcoach_app` | API en workers | `SELECT/INSERT/UPDATE/DELETE` op tabellen. Geen DDL, geen `BYPASSRLS`, geen eigenaarschap. |
+| `livcoach_platform` | Control Plane | Rechten op platformtabellen en op beheergegevens van ondernemingen. Geen rechten op dossier-, trainings-, voedings-, voortgangs-, communicatie- en financiële tabellen van ondernemingen (D-016, D-061). |
+| `livcoach_readonly` | Backupcontrole en monitoring | Alleen wat voor die taak nodig is. |
+
+Omdat een tabeleigenaar RLS standaard omzeilt, krijgt elke tenanttabel ook `FORCE ROW LEVEL SECURITY`. Zo blijft de policy gelden als er ooit per ongeluk met de eigenaarsrol wordt verbonden.
+
+### 3.2 Policy
+
+Elke tenanttabel krijgt dezelfde policy, als ruwe SQL in de migratie die de tabel aanmaakt (D-062):
+
+```sql
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clients FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_isolation ON clients
+  USING      (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
+```
+
+Als de instelling ontbreekt of leeg is, levert de vergelijking `NULL` op en geeft de policy geen enkele rij terug. Ontbrekende context faalt dus dicht. De `nullif` is nodig omdat een instelling die eerder in de sessie lokaal is gezet daarna een lege tekenreeks teruggeeft in plaats van `NULL`.
+
+### 3.3 Tenantcontext vanuit de applicatie
+
+- Elke request die tenantgegevens raakt, loopt in een transactie die begint met `SELECT set_config('app.tenant_id', $1, true)`. Het derde argument maakt de instelling lokaal voor de transactie.
+- De waarde komt uit de geverifieerde sessie, nooit uit een parameter, header of body van de client.
+- Dit wordt op één plek geregeld: een Prisma-clientextensie die elke bewerking in zo'n transactie plaatst. Modules krijgen geen ongebonden databaseclient in handen.
+- Omdat de instelling transactiegebonden is, werkt dit met connection pooling in transactiemodus. Sessiegebonden instellingen (`SET` zonder `LOCAL`) zijn verboden: die lekken via de pool naar een volgende request.
+- Workers zetten dezelfde context per job. Een job draagt de `tenant_id` expliciet in zijn payload.
+- Het opzoeken van een onderneming vóór het inloggen (op basis van code of slug) gebeurt via een `SECURITY DEFINER`-functie die alleen id, status en openbare brandinggegevens teruggeeft. De applicatierol krijgt geen brede leestoegang tot `tenants`.
+
+### 3.4 Soorten tabellen
+
+| Soort | `tenant_id` | Policy | Voorbeelden |
+|---|---|---|---|
+| **Tenant** | verplicht | `tenant_isolation` | `clients`, `workout_plans`, `invoices` |
+| **Platform** | geen | Geen RLS. Ondernemingen lezen via de applicatierol; schrijven alleen via platformbeheer of importtaken. | `permissions`, `subscription_plans`, `food_items` |
+| **Gemengd** | optioneel | Lezen: `tenant_id IS NULL OR tenant_id = <huidige>`. Schrijven: alleen eigen rijen. | `exercises`, `recipes`, `measurement_types` |
+
+Gemengde tabellen (D-065) zijn bibliotheken: het platform levert een basisset, een onderneming voegt eigen rijen toe. Een onderneming past een platformrij niet aan maar maakt een eigen kopie. Een gemengde tabel bevat nooit persoonsgegevens.
+
+### 3.5 Bewaking
+
+- Een geautomatiseerde controle draait in CI en na elke migratie in elke omgeving: elke tabel met een kolom `tenant_id` moet RLS aan hebben, geforceerd, met een policy. Een ontbrekende policy laat de build of de uitrol falen.
+- De verplichte isolatietests uit de roadmap draaien tegen een echte PostgreSQL met de applicatierol, niet met de eigenaarsrol.
+
+## 4. Identity en SaaS
+
+| Tabel | Soort | Kernvelden | Constraints en opmerkingen |
+|---|---|---|---|
+| `tenants` | Platform | `id`, `name`, `slug`, `login_code`, `status` | `slug` en `login_code` uniek. Status: `pending`, `active`, `suspended`, `closed`. RLS: een onderneming ziet alleen zichzelf. |
+| `users` | Tenant | `id`, `tenant_id`, `email`, `email_normalized`, `password_hash`, `status`, `last_login_at` | `UNIQUE (tenant_id, email_normalized)`. Geen uniciteit op e-mail alleen (D-003). |
+| `roles` | Tenant | `id`, `tenant_id`, `key`, `name`, `is_system` | `UNIQUE (tenant_id, key)`. Systeemrollen worden bij het aanmaken van een onderneming aangemaakt. |
+| `permissions` | Platform | `id`, `code`, `module_key` | `code` uniek. Vaste lijst, beheerd via migraties. |
+| `role_permissions` | Tenant | `tenant_id`, `role_id`, `permission_id` | Toevoeging (D-072): de bron noemt geen koppeling tussen rollen en rechten. |
+| `user_roles` | Tenant | `tenant_id`, `user_id`, `role_id` | Primaire sleutel op de combinatie. |
+| `tenant_invitations` | Tenant | `id`, `tenant_id`, `email`, `role_id`, `client_id`, `token_hash`, `expires_at`, `accepted_at` | Toevoeging (D-072). Eenmalig bruikbaar. |
+| `subscription_plans` | Platform | `id`, `name`, `price_cents`, `currency`, `billing_period`, `limits` | |
+| `subscriptions` | Tenant | `tenant_id`, `plan_id`, `status`, `current_period_start`, `current_period_end` | Schrijven alleen via platformbeheer. |
+| `module_entitlements` | Tenant | `tenant_id`, `module_key`, `enabled`, `enabled_by_plan` | `UNIQUE (tenant_id, module_key)`. Een module is actief als het abonnement hem toestaat en de onderneming hem niet heeft uitgeschakeld. |
+| `tenant_settings` | Tenant | `tenant_id`, `key`, `value` | `UNIQUE (tenant_id, key)`. |
+| `tenant_branding` | Tenant | `tenant_id`, `logo_file_id`, `primary_color`, overige tokens | Eén rij per onderneming. Zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). |
+| `platform_admins` | Platform | `id`, `email`, `password_hash`, `mfa_secret`, `status` | Toevoeging (D-061). Volledig gescheiden van `users`. |
+| `platform_admin_sessions` | Platform | `id`, `platform_admin_id`, `token_hash`, `expires_at` | Toevoeging (D-061). |
+
+De facturatie van het platform aan ondernemingen (Control Plane, module Facturatie) is een apart onderwerp van de facturatie van een onderneming aan haar klanten. De tabellen daarvoor worden vastgesteld samen met D-108.
+
+## 5. Klantendossiers
+
+Alle tabellen zijn tenanttabellen.
+
+| Tabel | Kernvelden | Constraints en opmerkingen |
+|---|---|---|
+| `clients` | `id`, `tenant_id`, `user_id`, `status`, `first_name`, `last_name`, `email`, `phone` | `user_id` is optioneel: een dossier bestaat al voordat de klant een account heeft. `UNIQUE (tenant_id, user_id)`. |
+| `client_profiles` | `client_id`, geboortedatum, geslacht, lengte, adres | Eén op één met `clients`. |
+| `client_goals` | `client_id`, `description`, `target_date`, `status` | |
+| `client_intakes` | `client_id`, `form_version`, `status`, `submitted_at` | Een ingediende intake wijzigt niet meer; een nieuwe intake is een nieuwe rij. |
+| `intake_answers` | `intake_id`, `question_key`, `question_text`, `answer` | De vraagtekst wordt meegeschreven, zodat een later gewijzigd formulier oude antwoorden leesbaar laat. |
+| `client_notes` | `client_id`, `author_user_id`, `body` | Coachnotities. Nooit zichtbaar voor de klant. |
+| `client_documents` | `client_id`, `file_id`, `title`, `visible_to_client` | Verwijst naar `file_assets`. |
+| `client_preferences` | `client_id`, `key`, `value` | Algemene voorkeuren. Voedingsvoorkeuren staan in `nutrition_preferences`. |
+| `client_consents` | `client_id`, `consent_type`, `version`, `granted_at`, `withdrawn_at` | Alleen toevoegen. Intrekken is een nieuwe tijdstempel, geen verwijdering. |
+| `client_status_history` | `client_id`, `from_status`, `to_status`, `changed_by`, `changed_at` | Alleen toevoegen. |
+
+Training, voeding, voortgang, communicatie en facturatie verwijzen altijd naar `clients (tenant_id, id)`, niet naar `users`.
+
+## 6. Training
+
+| Tabel | Soort | Kernvelden | Constraints en opmerkingen |
+|---|---|---|---|
+| `exercises` | Gemengd | `id`, `tenant_id`, `name`, `instructions` | Platformbibliotheek plus eigen oefeningen. |
+| `exercise_media` | Gemengd | `exercise_id`, `file_id`, `kind` | |
+| `exercise_muscle_groups` | Gemengd | `exercise_id`, `muscle_group` | |
+| `exercise_equipment` | Gemengd | `exercise_id`, `equipment` | |
+| `exercise_alternatives` | Gemengd | `exercise_id`, `alternative_exercise_id` | |
+| `workout_templates` | Tenant | `id`, `name`, `description` | Herbruikbaar. Een schema ontstaat door een template te kopiëren; er blijft geen levende koppeling. |
+| `workout_plans` | Tenant | `id`, `client_id`, `name`, `status`, `current_version_id` | |
+| `workout_plan_versions` | Tenant | `id`, `plan_id`, `version_no`, `published_at` | `UNIQUE (tenant_id, plan_id, version_no)`. Een gepubliceerde versie is onveranderlijk. |
+| `workout_days` | Tenant | `id`, `plan_version_id`, `position`, `name` | Hoort bij een versie, niet bij het plan. |
+| `workout_exercises` | Tenant | `id`, `workout_day_id`, `exercise_id`, `position`, `notes` | |
+| `workout_sets` | Tenant | `id`, `workout_exercise_id`, `position`, `target_reps`, `target_weight`, `rest_seconds` | |
+| `assigned_workout_plans` | Tenant | `id`, `client_id`, `plan_version_id`, `starts_on`, `ends_on`, `status` | Wijst een specifieke versie toe. |
+| `workout_sessions` | Tenant | `id`, `client_id`, `assigned_plan_id`, `plan_version_id`, `workout_day_id`, `client_generated_id`, `started_at`, `completed_at` | `UNIQUE (tenant_id, client_id, client_generated_id)`. |
+| `workout_set_logs` | Tenant | `id`, `session_id`, `exercise_id`, `exercise_name`, `set_no`, `reps`, `weight`, `client_generated_id` | `UNIQUE (tenant_id, session_id, client_generated_id)`. De naam van de oefening wordt meegeschreven. |
+
+Hoe de regels uit de bron worden afgedwongen:
+
+- **Schema wijzigen raakt geen historie (D-014).** Een wijziging aan een gepubliceerd schema maakt een nieuwe `workout_plan_versions`-rij met eigen dagen, oefeningen en sets. Sessies verwijzen naar de versie die gold toen ze werden uitgevoerd. Een trigger weigert wijzigingen aan dagen, oefeningen en sets van een gepubliceerde versie.
+- **Geen dubbele registraties.** De app genereert `client_generated_id` bij het aanmaken van een sessie of set. Een herhaalde inzending botst op de unieke index en wordt als geslaagd beantwoord met de bestaande rij.
+- **Registraties blijven behouden bij synchronisatie.** Logrijen worden nooit overschreven door een latere synchronisatie; een correctie is een expliciete bewerking met een audittrail.
+
+## 7. Voeding
+
+De uitwerking van berekening, toleranties en versies staat in [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md). Hier staat alleen de indeling.
+
+| Tabel | Soort | Laag | Opmerkingen |
+|---|---|---|---|
+| `food_items` | Platform | 1 | Centrale voedingsproducten. |
+| `food_brands` | Platform | 1 | |
+| `food_categories` | Platform | 1 | |
+| `food_nutrients` | Platform | 1 | Definitie van voedingsstoffen met eenheid. |
+| `food_item_nutrients` | Platform | 1 | Waarde per 100 gram, met `source_id`, `source_version` en `valid_from`. Alleen toevoegen: een nieuwe waarde is een nieuwe rij (D-015). |
+| `food_ingredients` | Platform | 1 | |
+| `food_allergens` | Platform | 1 | |
+| `food_sources` | Platform | 2 | Externe bron met licentiegegevens. |
+| `food_source_records` | Platform | 2 | Externe identificatie per product, `UNIQUE (source_id, external_id)`. |
+| `food_import_jobs` | Platform | 2 | Import en synchronisatie. |
+| `tenant_food_items` | Tenant | 3 | Eigen producten van een onderneming. |
+| `recipes` | Gemengd | 1 en 3 | Platformrecepten plus eigen recepten. |
+| `recipe_ingredients` | Gemengd | 1 en 3 | Verwijst naar `food_items` of `tenant_food_items`; precies één van beide gevuld (`CHECK`). |
+| `meals` | Tenant | 3 | Maaltijd binnen een schemadag, met doelwaarden. |
+| `meal_options` | Tenant | 3 | Alternatief voor een maaltijd, met `approval_status`, `approved_by`, `approved_at`. Alleen een goedgekeurd alternatief is zichtbaar voor de klant (D-009). |
+| `meal_option_ingredients` | Tenant | 3 | |
+| `nutrition_plans` | Tenant | 3 | Een klant kan meerdere schema's hebben. |
+| `nutrition_plan_versions` | Tenant | 3 | Toevoeging (D-074). Onveranderlijke versie van een schema, naar het voorbeeld van `workout_plan_versions`. Dagen, maaltijden en alternatieven horen bij een versie. |
+| `nutrition_plan_days` | Tenant | 3 | Hoort bij een planversie. |
+| `nutrition_plan_assignments` | Tenant | 3 | Wijst een specifieke planversie toe aan een klant en legt de berekende totalen per maaltijd vast. |
+| `tenant_food_item_nutrients` | Tenant | 3 | Toevoeging (D-074). Waardeversies voor eigen producten, gelijk aan `food_item_nutrients`. |
+| `nutrition_preferences` | Tenant | 3 | Door de klant ingevoerd; status `pending`, `approved`, `rejected`. |
+| `nutrition_preference_approvals` | Tenant | 3 | Beslissing van de trainer, alleen toevoegen. |
+| `food_diary_entries` | Tenant | 3 | Met `client_generated_id` tegen dubbele inzending. |
+| `water_intake_entries` | Tenant | 3 | Idem. |
+
+Aanvullingen op de bron, nodig voor het mechanisme in [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md) §6 (voorstel D-074):
+
+- Elke ingrediëntregel (`recipe_ingredients`, `meal_option_ingredients`) verwijst naar een vaste waardeversie, niet naar "de huidige waarde" van een product.
+- Een waardeversie die in gebruik is, kan niet worden gewijzigd of verwijderd; een trigger weigert `UPDATE` en `DELETE`.
+- `meals` bewaart de doelwaarden per voedingsstof waartegen alternatieven worden getoetst.
+- Toleranties per voedingsstof staan als instelling op de onderneming, met een optionele afwijking per schema. De kolommen worden vastgesteld in P4.
+- `food_ingredients` is in de bron niet omschreven. Aangenomen betekenis: de samenstellingsdeclaratie van een product. Te bevestigen in P4.
+
+## 8. Voortgang
+
+| Tabel | Soort | Kernvelden | Opmerkingen |
+|---|---|---|---|
+| `measurements` | Tenant | `id`, `client_id`, `measured_at`, `recorded_by` | Een meetmoment. |
+| `measurement_types` | Gemengd | `id`, `tenant_id`, `key`, `name`, `unit` | Platformset plus eigen typen. |
+| `body_measurements` | Tenant | `measurement_id`, `measurement_type_id`, `value` | `UNIQUE (tenant_id, measurement_id, measurement_type_id)`. |
+| `progress_photos` | Tenant | `client_id`, `measurement_id`, `file_id`, `pose`, `taken_at` | Bestand in privé-opslag. |
+| `progress_goals` | Tenant | `client_id`, `measurement_type_id`, `start_value`, `target_value`, `target_date` | |
+| `goal_milestones` | Tenant | `goal_id`, `target_value`, `target_date`, `reached_at` | |
+| `progress_notes` | Tenant | `client_id`, `author_user_id`, `body`, `visible_to_client` | |
+| `progress_visibility` | Tenant | `client_id`, `item_key`, `visible` | `UNIQUE (tenant_id, client_id, item_key)`. Ontbreekt een rij, dan is het onderdeel niet zichtbaar (D-011). |
+
+Metingen, foto's en intakegegevens zijn gezondheidsgegevens. De eisen daarvoor staan in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
+
+## 9. Communicatie en planning
+
+Alle tabellen zijn tenanttabellen, behalve waar aangegeven.
+
+| Tabel | Kernvelden | Opmerkingen |
+|---|---|---|
+| `conversations` | `id`, `client_id`, `kind` | |
+| `conversation_participants` | `conversation_id`, `user_id`, `last_read_message_id` | |
+| `messages` | `id`, `conversation_id`, `sender_user_id`, `body`, `client_generated_id`, `sent_at` | `UNIQUE (tenant_id, conversation_id, client_generated_id)`. |
+| `message_attachments` | `message_id`, `file_id` | |
+| `notification_preferences` | `user_id`, `channel`, `event_key`, `enabled` | |
+| `notification_templates` | `tenant_id` optioneel, `event_key`, `channel`, `subject`, `body` | Gemengd: platformsjablonen plus eigen varianten. |
+| `notification_deliveries` | `user_id`, `event_key`, `channel`, `status`, `sent_at`, `error` | |
+| `appointments` | `id`, `client_id`, `trainer_user_id`, `starts_at`, `ends_at`, `status`, `location` | Alleen de trainer maakt en wijzigt afspraken (D-008). |
+| `appointment_reminders` | `appointment_id`, `remind_at`, `channel`, `sent_at` | |
+
+## 10. Facturatie
+
+Alle tabellen zijn tenanttabellen. De uitwerking staat in [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md).
+
+| Tabel | Kernvelden | Constraints en opmerkingen |
+|---|---|---|
+| `customer_billing_profiles` | `client_id`, naam, adres, btw-nummer | |
+| `invoices` | `id`, `client_id`, `status`, `number`, `issued_at`, `due_at`, `currency`, totalen in centen, vastgelegde afzender- en ontvangergegevens | `number` is leeg tot uitgifte. `UNIQUE (tenant_id, number)`. Na uitgifte onveranderlijk (D-013). |
+| `invoice_lines` | `invoice_id`, `position`, `description`, `quantity`, `unit_price_cents`, `vat_rate`, `vat_cents`, `total_cents` | Alle bedragen en het btw-tarief worden op de regel vastgelegd. |
+| `invoice_sequences` | `tenant_id`, `series`, `year`, `next_number` | `UNIQUE (tenant_id, series, year)`. Nummer wordt toegekend onder `SELECT … FOR UPDATE` (D-071). |
+| `invoice_documents` | `invoice_id`, `file_id`, `checksum`, `generated_at` | De gegenereerde PDF. |
+| `credit_notes` | `id`, `invoice_id`, `number`, `reason`, `issued_at`, bedragen | Verplichte verwijzing naar de oorspronkelijke factuur. Eigen nummerreeks. |
+| `payments` | `id`, `client_id`, `amount_cents`, `currency`, `received_at`, `method_id`, `provider`, `provider_reference` | `UNIQUE (tenant_id, provider, provider_reference)`: een dubbele betaalmelding wordt niet tweemaal verwerkt. |
+| `payment_allocations` | `payment_id`, `invoice_id`, `amount_cents` | De som per factuur mag het openstaande bedrag niet overschrijden. |
+| `payment_methods` | `id`, `key`, `name`, `enabled` | |
+| `financial_settings` | `tenant_id`, bedrijfsgegevens, btw-instellingen, betaaltermijn | Eén rij per onderneming. |
+| `accounting_integrations` | `tenant_id`, `provider`, `status`, verwijzing naar geheim | Toegangstokens staan niet in deze tabel maar versleuteld in de geheimenopslag. |
+| `external_invoice_mappings` | `invoice_id`, `integration_id`, `external_id`, `synced_at`, `sync_status` | `UNIQUE (tenant_id, integration_id, invoice_id)`. |
+
+Onveranderlijkheid wordt in de database afgedwongen: een trigger weigert `UPDATE` en `DELETE` op `invoices` en `invoice_lines` zodra de factuur is uitgegeven, met uitzondering van de velden die de betaalstatus bijhouden.
+
+## 11. Bestanden en beveiliging
+
+| Tabel | Soort | Kernvelden | Opmerkingen |
+|---|---|---|---|
+| `file_assets` | Tenant | `id`, `storage_key`, `mime_type`, `size_bytes`, `checksum`, `owner_module`, `uploaded_by` | `storage_key` begint met de `tenant_id`. Geen openbare URL in de database (D-030). |
+| `file_access_grants` | Tenant | `file_id`, `user_id` of `role_id`, `expires_at` | |
+| `audit_logs` | Tenant, `tenant_id` optioneel | `actor_type`, `actor_id`, `action`, `target_type`, `target_id`, `metadata`, `occurred_at` | Alleen toevoegen. Platformacties hebben geen `tenant_id` en zijn alleen zichtbaar voor platformbeheer. |
+| `user_sessions` | Tenant | `user_id`, `refresh_token_hash`, `device`, `expires_at`, `revoked_at` | |
+| `password_reset_tokens` | Tenant | `user_id`, `token_hash`, `expires_at`, `used_at` | |
+| `security_events` | Tenant, `tenant_id` optioneel | `event_type`, `user_id`, `ip`, `occurred_at` | Mislukte logins, geblokkeerde toegang, hergebruik van tokens. |
+| `data_export_jobs` | Tenant | `client_id`, `status`, `file_id`, `requested_by` | Inzageverzoeken. |
+| `data_deletion_jobs` | Tenant | `client_id`, `status`, `scope`, `requested_by`, `completed_at` | Verwijderverzoeken. |
+| `idempotency_keys` | Tenant | `key`, `endpoint`, `request_hash`, `response`, `expires_at` | Toevoeging (D-072). `UNIQUE (tenant_id, endpoint, key)`. |
+| `outbox_events` | Tenant, `tenant_id` optioneel | `event_type`, `payload`, `created_at`, `processed_at` | Toevoeging (D-072, D-073). |
+
+## 12. Migraties
+
+- Migraties staan in `database/migrations` en worden centraal en serieel aangemaakt: één persoon of sessie tegelijk wijst nummers toe.
+- Geen migratie zonder migratietest en rollbackstrategie (ontwikkelregel 9).
+- RLS-policies, triggers en `SECURITY DEFINER`-functies staan als ruwe SQL in dezelfde migratie als de tabel waar ze bij horen. Een tabel bestaat nooit zonder zijn policy.
+- Migraties zijn backward-compatible waar een uitrol zonder onderbreking dat vraagt: eerst toevoegen, dan de applicatie omzetten, daarna pas opruimen.
+- Migraties draaien met `livcoach_owner` als aparte stap vóór de uitrol van de applicatie; zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
+
+## 13. Open punten
+
+- Tabellen voor de facturatie van het platform aan ondernemingen (hangt af van D-108).
+- Partitionering van `audit_logs`, `security_events` en `notification_deliveries` zodra het volume daarom vraagt.
+- Versleuteling op kolomniveau voor de gevoeligste velden, bovenop versleuteling van de opslag; zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
+- Zichtbaarheid van klanten tussen trainers binnen één onderneming (D-113).

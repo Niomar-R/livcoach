@@ -1,0 +1,199 @@
+# Designsysteem LivCoach
+
+Dit document legt vast hoe LivCoach een centraal platformmerk combineert met tenantbranding (logo, kleuren en afbeeldingen per onderneming). Het beschrijft de tokenstructuur, wat een tenant wel en niet mag aanpassen, de contrast- en toegankelijkheidseisen bij tenantkleuren en hoe web en mobiel dezelfde tokens delen via `packages/design-system` (`@livcoach/design-system`). Het document bevat bewust geen concrete merkkleuren, logo's of lettertypen: het platformmerk is nog niet ontworpen en LivCoach is slechts de werknaam. Het legt de structuur en de regels vast waarbinnen dat ontwerp later wordt ingevuld. Toepassing in de app staat in [MOBILE_APP.md](MOBILE_APP.md); de instelschermen in [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md), 4.10.
+
+## 1. Uitgangspunten
+
+| Uitgangspunt | Toelichting |
+|---|---|
+| Eén centraal platformmerk | Het product heeft één merkidentiteit (werknaam LivCoach, voorlopig). Platformonderdelen (Control Plane, appnaam en -icoon in de stores, e-mails van het platform) tonen dat merk. |
+| Tenantbranding binnen het platformmerk | Elke onderneming heeft een eigen logo, kleuren en afbeeldingen in Trainer Web en in de gedeelde klantenapp. Dit is een MVP-eis. |
+| Tokens, geen vaste waarden | Componenten verwijzen naar design tokens en nooit naar vaste kleuren, zodat een tenantthema zonder codewijziging werkt. |
+| Eén bron voor web en mobiel | Web (Next.js) en mobiel (React Native) gebruiken dezelfde tokens uit `packages/design-system`. |
+| Toegankelijkheid gaat voor merk | Een tenantkeuze mag de leesbaarheid niet schaden; het systeem corrigeert of weigert in plaats van een onleesbare combinatie toe te staan. |
+| Geen aparte branded apps | Aparte apps per onderneming zijn uitgesloten; branding vindt plaats binnen één gedeelde app. |
+| Geen websitebuilder | Branding beperkt zich tot de applicaties; er is geen publieke website of paginabouwer per onderneming. |
+
+## 2. Merklagen
+
+| Laag | Eigenaar | Geldt voor | Aanpasbaar door |
+|---|---|---|---|
+| Platformmerk | Platformeigenaar | Control Plane, appnaam, app-icoon, startscherm, tenantkeuzescherm, platform-e-mails, foutpagina's zonder tenantcontext | Alleen de platformeigenaar (codewijziging of platforminstelling) |
+| Tenantbranding | Onderneming | Trainer Web van de onderneming, login- en hoofdschermen van de klantenapp na tenantkeuze, door de onderneming verzonden e-mails en documenten (waar van toepassing) | Beheerder van de onderneming, binnen de grenzen in hoofdstuk 5 |
+| Vaste systeemlaag | Platform | Statuskleuren, typografie, spacing, vorm, bewegingen, iconografie | Niet aanpasbaar door een tenant |
+
+Het platformmerk is voorlopig. De definitieve productnaam en het domein zijn open (zie [DECISIONS.md](DECISIONS.md)); tokens en structuur hangen niet van de naam af.
+
+## 3. Tokenstructuur
+
+Tokens zijn opgebouwd in drie lagen. Alleen de bovenste laag verwijst naar de tenant.
+
+### 3.1 Lagen
+
+| Laag | Doel | Voorbeeld van naamgeving (structuur, geen waarden) | Wijzigbaar per tenant |
+|---|---|---|---|
+| 1. Primitieven (core) | Ruwe waarden: kleurschalen, typografische schalen, spacingschaal, radii, schaduwen, tijden | `color.neutral.100`, `space.4`, `radius.md`, `font.size.body` | Nee (platform) |
+| 2. Semantisch | Betekenis in de interface: achtergrond, tekst, rand, actie, status | `color.surface.default`, `color.text.primary`, `color.action.primary`, `color.action.on-primary`, `color.status.error` | Alleen de actie- en accenttokens, via afleiding uit tenantinvoer |
+| 3. Component | Gebruik in een component | `button.primary.background`, `tab.active.indicator`, `header.logo.height` | Nee; verwijst naar laag 2 |
+
+Componenten lezen uitsluitend laag 3 en laag 2. Laag 1 is niet rechtstreeks in componenten beschikbaar.
+
+### 3.2 Tenantinvoer en afgeleide tokens
+
+De tenant levert een beperkte invoer. Alle verdere tokens worden door het systeem afgeleid, niet door de tenant ingesteld. Het datamodel (`tenant_branding`) kent in het productfundament minimaal logo en `primary_color`; uitbreiding voor aanvullende kleuren en afbeeldingen wordt vastgelegd in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+
+| Tenantinvoer | Afgeleide tokens |
+|---|---|
+| Primaire kleur | `color.action.primary` en toestanden (hover, pressed, disabled, focus), `color.action.on-primary` (tekst of icoon op de primaire kleur, automatisch zwart of wit gekozen op basis van contrast), een tekstvariant `color.brand.text` voor links en accenttekst op neutrale achtergronden (zo nodig donkerder of lichter gemaakt), een achtergrondtint `color.brand.subtle` |
+| Accentkleur (optioneel, zie Open punten) | `color.accent.*` met dezelfde afleidingsregels |
+| Logo | `brand.logo.light` en `brand.logo.dark` (varianten voor lichte en donkere achtergrond), `brand.logo.mark` (compacte variant) indien aangeleverd |
+| Afbeeldingen | `brand.image.login-hero`, `brand.image.home-banner` (plaatsen, zie hoofdstuk 5) |
+
+De afleiding (kleurschalen, toestanden, contrastkeuze) gebeurt in één gedeelde functie in `packages/design-system`, zodat web en mobiel identiek resulteren. De backend valideert de tenantinvoer opnieuw met dezelfde regels (zie hoofdstuk 6); de afleiding in de frontend is alleen weergave. Dit sluit aan op de regel dat de backend bepaalt wat is toegestaan.
+
+### 3.3 Themakeuze en levering
+
+| Onderwerp | Regel |
+|---|---|
+| Bron | Tokens zijn gedefinieerd in een platformneutraal formaat (bijvoorbeeld JSON) in `packages/design-system`. Het exacte formaat en de bouwtool zijn een implementatiekeuze voor de eerste implementatiefase. |
+| Web | Tokens worden gecompileerd naar CSS custom properties; het tenantthema wordt per verzoek of sessie als variabelenset op het rootelement gezet. |
+| Mobiel | Tokens worden gecompileerd naar een TypeScript-object dat de React Native-componenten via een themacontext gebruiken. |
+| Levering van het tenantthema | De API levert tenantinvoer (kleur, logo-URL's, afbeeldingen); de client leidt tokens af met de gedeelde functie. Logo's en afbeeldingen worden niet openbaar opgeslagen zonder controle: brandingbestanden zijn het enige bestandstype waarvoor een publiek leesbare, niet-raadbare locatie een voorstel is, omdat ze vóór aanmelding nodig zijn; dit hoort in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) bevestigd te worden (open punt). |
+| Versiebeheer | Een wijziging in branding verhoogt een brandingversie, zodat clients (waaronder de app, zie [MOBILE_APP.md](MOBILE_APP.md)) de cache kunnen vernieuwen. |
+| Standaardthema | Een onderneming zonder ingestelde branding gebruikt het platformthema. |
+
+## 4. Gedeeld gebruik: `packages/design-system`
+
+Het pakket `@livcoach/design-system` bevat:
+
+| Onderdeel | Inhoud |
+|---|---|
+| Tokens | Primitieven en semantische tokens (hoofdstuk 3). |
+| Themafuncties | Afleiding van tenantthema uit invoer, contrastberekening, validatie van tenantkleuren. Dezelfde functies worden door de backend gebruikt voor validatie, via `packages/domain` of door import van dit pakket (de plaatsing is een implementatiekeuze). |
+| Componenten | Gedeelde presentatiecomponenten in twee uitvoeringen: web en React Native, met dezelfde namen, props en tokens. Welke componenten gedeeld worden of platformspecifiek blijven, wordt per component bepaald. |
+| Documentatie | Gebruiksrichtlijnen per component (toestanden, varianten, toegankelijkheid). |
+| Tests | Contrasttests op afgeleide tokens, visuele regressietests per thema (aanname, uit te werken in de implementatie). |
+
+Het pakket bevat geen bedrijfslogica en geen merk van een specifieke tenant. De afhankelijkheden van de applicaties zijn eenrichtingsverkeer: `apps/web`, `apps/admin` en `apps/mobile` gebruiken het pakket; het pakket kent de apps niet.
+
+## 5. Grenzen van tenantbranding
+
+### 5.1 Wat een tenant mag aanpassen
+
+| Element | Toegestaan | Voorwaarden |
+|---|---|---|
+| Logo | Ja | Toegestane bestandstypen en maximale grootte; bij voorkeur een vectorformaat of een afbeelding met minimale resolutie; een variant voor donkere achtergrond is optioneel; wordt weergegeven in vaste kaders (zie 5.3). |
+| Primaire kleur | Ja | Moet voldoen aan de validatie in hoofdstuk 6; afgeleide kleuren worden door het systeem berekend. |
+| Accentkleur | Open | Het productfundament noemt "kleuren" (meervoud) maar het datamodel kent alleen `primary_color`; zie Open punten. |
+| Afbeeldingen | Ja, op vaste plaatsen | Beperkt tot gedefinieerde slots (bijvoorbeeld loginscherm, home-banner), met vaste verhoudingen, maximale grootte en inhoudsregels. |
+| Weergavenaam van de onderneming | Ja | Als tekstalternatief of naast het logo; lengte beperkt. |
+
+### 5.2 Wat een tenant niet mag aanpassen
+
+| Element | Reden |
+|---|---|
+| Statuskleuren (fout, waarschuwing, succes, info) | Betekenis moet herkenbaar en toegankelijk blijven. |
+| Tekstkleuren op neutrale vlakken en basisachtergronden | Leesbaarheid is gegarandeerd door het platform. |
+| Typografie (lettertype, schaal, regelhoogte) | Het platform bepaalt de typografie; tenant-lettertypen zijn niet in scope (aanname). |
+| Spacing, radii, schaduwen, bewegingen | Consistente bediening en prestaties. |
+| Indeling en navigatie | Vijf vaste tabs in de app en de modulegestuurde navigatie in Trainer Web zijn functioneel bepaald (zie [MOBILE_APP.md](MOBILE_APP.md) en [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md)). |
+| Iconografie | Eén iconenset voor het platform. |
+| Platformmerk-elementen | Appnaam, app-icoon, startscherm van de store-app, en de verwijzing naar het platformmerk (bijvoorbeeld "mogelijk gemaakt door", indien gewenst; open punt) blijven die van het platform. |
+| Teksten van het platform en juridische teksten | Niet aanpasbaar via branding. |
+| Aangepaste CSS, scripts, HTML of eigen componenten | Niet toegestaan; branding gebeurt uitsluitend via de gedefinieerde invoer. |
+| Dark mode-kleuren los instellen | Afgeleid, niet vrij instelbaar (zie Open punten voor de vraag of dark mode in de MVP bestaat). |
+
+### 5.3 Plaatsing en logo
+
+| Aspect | Regel |
+|---|---|
+| Kaders | Het logo wordt in vaste kaders getoond (maximale hoogte en breedte) en geschaald met behoud van verhouding; het wordt niet bijgesneden. |
+| Achtergronden | Een logo moet leesbaar zijn op de lichte en (indien dark mode wordt ondersteund) donkere achtergrond; zo niet, dan is een alternatieve variant nodig of toont het systeem het logo op een neutrale tegel. |
+| Alternatieve tekst | Het logo heeft altijd een tekstalternatief met de naam van de onderneming. |
+| Controles bij upload | Bestandstype, grootte, afmetingen en inhoud worden server-side gecontroleerd; scripts in vectorbestanden worden verwijderd of geweigerd. |
+
+### 5.4 Afbeeldingen
+
+| Aspect | Regel |
+|---|---|
+| Slots | Afbeeldingen mogen alleen in vooraf gedefinieerde slots. Het aantal slots en de afmetingen worden bij de implementatie vastgelegd. |
+| Tekst over afbeeldingen | Tekst op een afbeelding krijgt een afgeleide overlay of achtergrond zodat het contrast onafhankelijk van de afbeelding voldoet. |
+| Beheer | Opslag in privé object storage met gecontroleerde levering (zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md)); verwijdering en vervanging worden in het auditlog vastgelegd. |
+| Inhoud | De onderneming is verantwoordelijk voor de rechten op aangeleverde afbeeldingen; gebruiksvoorwaarden regelen dat (buiten de reikwijdte van dit document). |
+| Persoonsgegevens | Branding-afbeeldingen zijn geen klantgegevens; voortgangsfoto's van klanten komen daar nooit voor. |
+
+## 6. Contrast en toegankelijkheid
+
+### 6.1 Normen
+
+Het ontwerp volgt WCAG 2.2 niveau AA als minimum voor web en mobiel. Of een formele toegankelijkheidsverklaring nodig is, hangt af van de doelgroep en wetgeving en is een open punt.
+
+| Eis | Drempel |
+|---|---|
+| Normale tekst tegen de achtergrond | Minimaal 4,5 : 1 |
+| Grote tekst (vanaf ongeveer 18,66 px vet of 24 px normaal) | Minimaal 3 : 1 |
+| Grafische onderdelen en bedieningselementen (randen van invoervelden, iconen met betekenis, focusindicator) | Minimaal 3 : 1 tegen aangrenzende kleuren |
+| Focusindicator | Altijd zichtbaar en voldoet aan het contrast van grafische onderdelen; niet afhankelijk van de tenantkleur zonder controle |
+| Kleur is niet de enige informatiedrager | Status en selectie hebben ook een tekst-, vorm- of iconenaanduiding |
+
+### 6.2 Regels voor tenantkleuren
+
+1. **Validatie bij invoer.** Bij het instellen van de primaire kleur berekent de backend de contrastverhoudingen van de afgeleide combinaties: de primaire kleur als achtergrond met de afgeleide `on-primary`-tekstkleur (minimaal 4,5 : 1) en de primaire kleur als vlak of rand op de neutrale achtergrond (minimaal 3 : 1).
+2. **Automatische afleiding.** De tekstkleur op de primaire kleur wordt automatisch gekozen (wit of zwart, welke het beste contrast geeft) en niet door de tenant. Als geen van beide 4,5 : 1 haalt, wordt de kleur geweigerd.
+3. **Tekst in merkkleur.** Wanneer de primaire kleur als tekst of link op een neutrale achtergrond wordt gebruikt en 4,5 : 1 niet haalt, gebruikt het systeem de afgeleide tekstvariant (`color.brand.text`), die in tint wordt aangepast tot de drempel is gehaald. De tenantkleur zelf blijft voor vlakken behouden.
+4. **Weigeren of corrigeren.** De beheerder krijgt bij een ontoereikende kleur een duidelijke melding met het berekende contrast. Het systeem biedt een dichtstbijzijnde toegestane kleur aan; automatisch corrigeren zonder bevestiging gebeurt niet. De waarde wordt niet opgeslagen zolang ze niet voldoet.
+5. **Voorbeeldweergave.** De instellingenpagina toont een voorbeeld van knoppen, tekst en navigatie met de afgeleide kleuren voordat de wijziging wordt opgeslagen.
+6. **Dark mode.** Als dark mode wordt ondersteund, worden dezelfde regels toegepast op de donkere afleiding; de tenant stelt geen aparte donkere kleur in. Of dark mode in de MVP bestaat, is een open punt.
+7. **Hoog contrast en vergrote tekst.** De afgeleide tokens moeten bruikbaar blijven bij vergrote tekst en bij de systeeminstelling voor verminderde beweging en hoog contrast; de implementatie volgt de platformvoorzieningen van iOS, Android en browsers.
+8. **Controle bij elke wijziging.** De validatie draait bij elke wijziging van branding, niet alleen bij de eerste keer, en in geautomatiseerde tests op een set representatieve kleuren (licht, donker, verzadigd, laag contrast).
+
+### 6.3 Aanvullende toegankelijkheidseisen
+
+| Onderwerp | Eis |
+|---|---|
+| Aanraakdoelen | Interactieve elementen in de app voldoen aan de minimale afmetingen van het platform (bijvoorbeeld 44 x 44 pt op iOS, 48 x 48 dp op Android). |
+| Tekstgrootte | Tekst schaalt mee met de systeeminstellingen zonder verlies van inhoud of functie. |
+| Schermlezers | Alle bedieningselementen en afbeeldingen met betekenis hebben toegankelijke namen en rollen; tabs en navigatie zijn bruikbaar met VoiceOver, TalkBack en toetsenbord (web). |
+| Beweging | Animaties respecteren de instelling voor verminderde beweging. |
+| Formulieren | Labels, foutmeldingen en validatie zijn gekoppeld aan velden en niet alleen kleurgebaseerd. |
+| Taal | De interface is Nederlands; het taalattribuut is ingesteld. Meertaligheid is niet vastgelegd (open punt). |
+
+## 7. Acceptatiecriteria
+
+| Code | Criterium |
+|---|---|
+| DS-01 | Twee ondernemingen met verschillende logo's en primaire kleuren tonen elk de eigen huisstijl in Trainer Web en in de app, zonder codewijziging en zonder dat de ene de huisstijl van de andere ziet. |
+| DS-02 | Componenten bevatten geen vaste kleurwaarden; alle kleuren komen uit tokens (te controleren met lint of statische analyse). |
+| DS-03 | Het instellen van een primaire kleur zonder voldoende contrast (4,5 : 1 voor tekst op de primaire kleur, 3 : 1 voor vlakken) wordt door de API geweigerd met een duidelijke melding; de frontend-controle is slechts een aanvulling. |
+| DS-04 | De afgeleide tekstkleur op de primaire kleur en de tekstvariant voor links voldoen voor een testset van kleuren (licht, donker, verzadigd, grijs) aan de contrasteisen. |
+| DS-05 | Een tenant kan statuskleuren, typografie en de indeling niet wijzigen; pogingen via de API worden geweigerd. |
+| DS-06 | Een geüpload logo dat niet voldoet aan type, grootte of inhoudsregels wordt geweigerd; scripts in vectorbestanden worden niet uitgevoerd. |
+| DS-07 | Web en mobiel leiden uit dezelfde tenantinvoer dezelfde tokens af (testbaar via een gedeelde testset in `packages/design-system`). |
+| DS-08 | De focusindicator is op elk tenantthema zichtbaar met minimaal 3 : 1 contrast. |
+| DS-09 | Een onderneming zonder ingestelde branding gebruikt het platformthema. |
+| DS-10 | Een wijziging van branding verandert de brandingversie, waarna de app de nieuwe huisstijl ophaalt. |
+
+## 8. Verantwoordelijkheden
+
+| Onderdeel | Eigenaar |
+|---|---|
+| Platformmerk (naam, logo, kleuren, typografie) | Opdrachtgever; ontwerp volgt later |
+| Tokenstructuur en themafuncties | `packages/design-system` |
+| Validatie van tenantinvoer | Backend (met gedeelde functie) |
+| Instelschermen voor branding | Trainer Web, module Instellingen (P1) |
+| Toepassing in de klantenapp | Mobiele app (P6) |
+
+## 9. Open punten
+
+| Nr. | Onderwerp | Toelichting en aanname |
+|---|---|---|
+| 1 | Platformmerk | Het merk (naam, logo, kleuren, typografie) bestaat nog niet; hier is niets verzonnen. LivCoach is een werknaam. De definitieve naam en het domein zijn open. |
+| 2 | Aanvullende tenantkleuren | Het fundament noemt "kleuren", het datamodel alleen `primary_color`. Aanname: in de MVP alleen primaire kleur, accentkleur optioneel. Te beslissen met [DATABASE_DESIGN.md](DATABASE_DESIGN.md). |
+| 3 | Dark mode in de MVP | Niet vastgelegd; hoofdstuk 6 is zo opgezet dat het later kan worden toegevoegd. |
+| 4 | Afbeeldingsslots | Aantal, plaats en afmetingen worden bij de implementatie vastgesteld. |
+| 5 | Publieke levering van brandingbestanden | Het loginscherm vraagt branding voor aanmelding; of die bestanden publiek (niet-raadbaar) of via een tijdelijke URL worden geleverd, hoort bij [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). |
+| 6 | Toegankelijkheidsverklaring | Formele verplichting en niveau (WCAG 2.2 AA is hier als minimum aangenomen) niet bevestigd. |
+| 7 | Verwijzing naar het platformmerk op tenantschermen | Of een discrete platformverwijzing wordt getoond ("mogelijk gemaakt door") is niet beslist. |
+| 8 | Tokenformaat en tooling | Implementatiekeuze voor de eerste implementatiefase, binnen de regels van dit document. |
+| 9 | Meertaligheid | Niet vastgelegd; aanname Nederlands. |
+| 10 | Branding van tenant-e-mails en facturen-PDF's | Of het tenantlogo en de kleuren daarin worden toegepast, hoort bij [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md) en de communicatiemodule. |

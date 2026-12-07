@@ -1,0 +1,9 @@
+// P0: bewust nog geen modellen.
+generator client {
+  provider = "prisma-client"
+  output   = "./generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
