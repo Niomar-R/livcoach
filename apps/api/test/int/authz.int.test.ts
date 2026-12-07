@@ -307,8 +307,15 @@ describe('autorisatie: lagen 1 tot en met 4, entitlements, rechten, tenantisolat
         patch(`/tenant/users/${a.owner.id}/roles`, second).send({ roleKeys: ['trainer'] }),
         patch(`/tenant/users/${second.id}/roles`, a.owner).send({ roleKeys: ['trainer'] }),
       ]);
-      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
-      expect(results.find((r) => r.status === 409)?.body.code).toBe('last_owner');
+      // Precies één verzoek slaagt. Het andere krijgt 409 (`last_owner`) als het de vergrendeling
+      // raakt, of 403 als het eerste al is gecommit voordat de guard van het tweede de rechten
+      // controleerde: de aanvrager is dan geen eigenaar meer. Beide uitkomsten zijn juist; de
+      // invariant is dat er altijd een eigenaar overblijft.
+      const statuses = results.map((r) => r.status);
+      expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+      const loser = results.find((r) => r.status !== 200);
+      expect([403, 409]).toContain(loser?.status);
+      if (loser?.status === 409) expect(loser.body.code).toBe('last_owner');
       const owners = await app.get<AppDatabase>(APP_DATABASE).withTenant(a.id, (tx) =>
         tx.user.count({
           where: { status: 'active', roles: { some: { role: { key: 'owner' } } } },
@@ -316,7 +323,8 @@ describe('autorisatie: lagen 1 tot en met 4, entitlements, rechten, tenantisolat
       );
       expect(owners).toBe(1);
       // herstel: de overgebleven eigenaar maakt beide weer eigenaar voor de volgende tests
-      const winner = results[0]?.status === 409 ? a.owner : second;
+      // results[0] is het verzoek van `second`; slaagde dat, dan is `second` de overgebleven eigenaar.
+      const winner = results[0]?.status === 200 ? second : a.owner;
       await patch(`/tenant/users/${a.owner.id}/roles`, winner)
         .send({ roleKeys: ['owner'] })
         .expect(200);
