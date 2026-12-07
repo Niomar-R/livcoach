@@ -11,6 +11,8 @@ export default tseslint.config(
       '**/.next/**',
       '**/.turbo/**',
       '**/coverage/**',
+      '**/test-results/**',
+      '**/playwright-report/**',
       '**/next-env.d.ts',
       'docs/**',
       'database/generated/**',

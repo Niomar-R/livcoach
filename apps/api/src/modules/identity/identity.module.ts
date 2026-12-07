@@ -11,6 +11,7 @@ import { IdentityService } from './application/identity.service.js';
 import { InvitationService } from './application/invitation.service.js';
 import { PasswordResetService } from './application/password-reset.service.js';
 import { SessionService } from './application/session.service.js';
+import { WebAuthService } from './application/web-auth.service.js';
 import { PasswordHasher } from './infrastructure/password-hasher.js';
 import { PasswordPolicy } from './infrastructure/password-policy.js';
 import { TokenService } from './infrastructure/tokens.js';
@@ -29,6 +30,7 @@ import { TokenService } from './infrastructure/tokens.js';
     PasswordHasher,
     PasswordPolicy,
     TokenService,
+    WebAuthService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   exports: [
@@ -39,6 +41,7 @@ import { TokenService } from './infrastructure/tokens.js';
     PasswordHasher,
     PasswordPolicy,
     TokenService,
+    WebAuthService,
   ],
 })
 export class IdentityModule {}

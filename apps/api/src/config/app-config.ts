@@ -29,6 +29,14 @@ export interface AppConfig {
     outboxKey: Buffer;
     mfaIssuer: string;
   };
+  /** Webmodus (cookies, CSRF, CORS): IDENTITY_ACCESS.md §14. */
+  web: {
+    /** `Secure`-attribuut en `__Host-`/`__Secure-`-prefix. Standaard aan; alleen lokaal over http uit. */
+    cookieSecure: boolean;
+    csrfSecret: Uint8Array;
+    /** Toegestane browser-origins voor CORS met credentials en voor de Origin-controle. */
+    allowedOrigins: OriginRule[];
+  };
   argon2: { memoryKib: number; timeCost: number; parallelism: number };
   /** Levensduren van caches en idempotentie-opslag (seconden). De database blijft leidend. */
   cache: { permissionTtlSeconds: number; entitlementTtlSeconds: number };
@@ -47,6 +55,51 @@ export interface AppConfig {
 }
 
 type Env = Record<string, string | undefined>;
+
+/** Een toegestane origin: exact (`https://admin.example.nl`) of met één wildcardlabel (`https://*.example.nl`). */
+export interface OriginRule {
+  scheme: 'http' | 'https';
+  /** Hostnaam in kleine letters; bij een wildcard zonder het `*.`-deel. */
+  host: string;
+  port: string;
+  wildcard: boolean;
+}
+
+const ORIGIN_PATTERN = /^(https?):\/\/(\*\.)?([a-z0-9]([a-z0-9.-]*[a-z0-9])?)(?::(\d{1,5}))?$/u;
+
+/** Leest een komma-gescheiden lijst origins. Geen paden, geen kale `*`, geen wildcard buiten het eerste label. */
+export function parseOrigins(raw: string | undefined): OriginRule[] {
+  if (!raw?.trim()) return [];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '')
+    .map((entry) => {
+      const match = ORIGIN_PATTERN.exec(entry.toLowerCase());
+      if (!match) throw new Error(`API_CORS_ORIGINS: ongeldige origin "${entry}"`);
+      const scheme = match[1] as 'http' | 'https';
+      const wildcard = match[2] !== undefined;
+      const host = match[3] as string;
+      if (wildcard && !host.includes('.')) {
+        throw new Error(`API_CORS_ORIGINS: wildcard "${entry}" is te breed`);
+      }
+      return { scheme, host, port: match[5] ?? '', wildcard };
+    });
+}
+
+/** Of de waarde van een `Origin`-header overeenkomt met een toegestane origin. */
+export function originAllowed(origin: string | undefined, rules: readonly OriginRule[]): boolean {
+  if (!origin) return false;
+  const match = ORIGIN_PATTERN.exec(origin.toLowerCase());
+  if (!match || match[2] !== undefined) return false;
+  const [scheme, host, port] = [match[1], match[3] as string, match[5] ?? ''];
+  return rules.some((rule) => {
+    if (rule.scheme !== scheme || rule.port !== port) return false;
+    if (!rule.wildcard) return rule.host === host;
+    // Precies één extra label vóór het basisdomein.
+    return host.endsWith(`.${rule.host}`) && !host.slice(0, -(rule.host.length + 1)).includes('.');
+  });
+}
 
 function int(env: Env, name: string, fallback: number): number {
   const raw = env[name];
@@ -114,6 +167,12 @@ export function loadConfig(env: Env = process.env): AppConfig {
       mfaKey: parseSecretKey(env.MFA_ENCRYPTION_KEY, 'MFA_ENCRYPTION_KEY'),
       outboxKey: parseSecretKey(env.OUTBOX_SECRET_KEY, 'OUTBOX_SECRET_KEY'),
       mfaIssuer: env.MFA_ISSUER ?? 'LivCoach',
+    },
+    web: {
+      // Veilig standaard: Secure tenzij uitdrukkelijk uitgezet (lokaal over http).
+      cookieSecure: env.COOKIE_SECURE !== 'false',
+      csrfSecret: secret(env, 'CSRF_SECRET'),
+      allowedOrigins: parseOrigins(env.API_CORS_ORIGINS),
     },
     // OWASP Password Storage Cheat Sheet: Argon2id met minimaal 46 MiB, 1 iteratie, 1 lane.
     argon2: {

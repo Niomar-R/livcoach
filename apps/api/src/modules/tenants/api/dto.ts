@@ -10,6 +10,7 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import { BrandingDto } from '../../../common/branding.js';
 import { PageQueryDto } from '../../../common/pagination.js';
 import { ModuleStatusDto } from '../../subscriptions/api/dto.js';
 
@@ -82,6 +83,7 @@ export class TenantListItemDto extends TenantSummaryDto {
 
 export class TenantDetailDto extends TenantSummaryDto {
   @ApiProperty({ nullable: true, type: String }) primaryColor!: string | null;
+  @ApiProperty({ nullable: true, type: BrandingDto }) branding!: BrandingDto | null;
   @ApiProperty({ nullable: true, type: String }) planId!: string | null;
   @ApiProperty({ nullable: true, type: String }) planName!: string | null;
   @ApiProperty({ nullable: true, type: String }) subscriptionStatus!: string | null;

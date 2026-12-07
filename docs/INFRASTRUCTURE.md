@@ -92,11 +92,29 @@ De bestaande Football Link-chart beperkt de toegang tot Redis al tot pods van de
 
 - PostgreSQL, één database, gedeeld schema (D-021).
 - Vijf rollen met gescheiden wachtwoorden; zie [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.1. De applicatie krijgt alleen de gegevens van `livcoach_app` (`DATABASE_URL_APP`); de migratietaak alleen die van `livcoach_owner`; de Control Plane alleen die van `livcoach_platform`; de outbox-relay in de workers alleen die van `livcoach_worker` (`DATABASE_URL_WORKER`, D-128), naast `livcoach_app` voor tenantjobs. Elk wachtwoord is een eigen geheim in Vault.
-- Een pooler in transactiemodus tussen applicatie en database. Het isolatieontwerp is daarop afgestemd. Migraties gebruiken een directe verbinding.
+- Een pooler in transactiemodus tussen applicatie en database (PgBouncer). Het isolatieontwerp is daarop afgestemd en aangetoond (P1.4, zie 6.1). Migraties gebruiken een directe verbinding.
 - Continue WAL-archivering naar off-site opslag voor PITR.
 - Geen service van het type LoadBalancer of NodePort, geen ingress.
 - HA-opstelling is een open beslissing (D-106). Beheer via een operator is de aanbeveling; de keuze hoort bij P9.
 - De opslagklasse van de database moet het verwijderen van de applicatie overleven (reclaim policy `Retain`).
+
+### 6.1 Pooler (PgBouncer, zoals getest in P1.4)
+
+Lokaal (`infrastructure/docker/docker-compose.yml`, service `pgbouncer`, alleen `127.0.0.1:6432`) en in CI draait PgBouncer 1.25 in **transaction mode**; de configuratie staat in `infrastructure/docker/pgbouncer/`. De isolatie- en contexttests (`database/tests/db`), de API-integratietests en de workertests draaien in CI ook met `DATABASE_URL_APP`, `_PLATFORM` en `_WORKER` via de pooler (poort 6432); `pooler.test.ts` toont daarnaast: het verkeer loopt echt via de pooler (`SHOW STATS`), context lekt niet naar een volgende transactie op dezelfde serververbinding (48 transacties over hooguit 4 serververbindingen, ook na rollback), zonder context geven de rollen 0 rijen, A ziet B niet bij 60 gelijktijdige transacties, en een mislukte transactie laat niets achter.
+
+Vereiste instellingen:
+
+| Instelling | Waarde | Reden |
+|---|---|---|
+| `pool_mode` | `transaction` | Context is transactiegebonden (`set_config(..., true)`); een serververbinding is alleen tijdens een transactie van een client. |
+| `max_prepared_statements` | > 0 (lokaal 200) | PgBouncer 1.21+ volgt benoemde prepared statements per client. Vangnet: de Prisma-adapter gebruikt zelf geen benoemde statements. |
+| `ignore_startup_parameters` | `extra_float_digits` | `node-postgres` stuurt dit bij het verbinden mee. |
+| `auth_type` | `scram-sha-256` | PostgreSQL 19 slaat wachtwoorden als SCRAM op. Lokaal staan de ontwikkelwachtwoorden in `userlist.txt`; productie gebruikt `auth_query` of beheerde SCRAM-geheimen. |
+| `server_reset_query` | leeg | In transaction mode is er geen sessiestatus om te resetten. |
+
+Prepared statements: `@prisma/adapter-pg` voert queries uit met `node-postgres` zonder statementnaam (`statementNameGenerator` is niet gezet), dus als niet-benoemde extended-protocol-statements; die zijn pooler-veilig. Getest: binnen een tenanttransactie staat `pg_prepared_statements` leeg, en een benoemd statement van een client werkt dankzij `max_prepared_statements`. **Regels:** geen `statementNameGenerator`, geen `SET` zonder `LOCAL`, geen advisory locks op sessieniveau, geen `LISTEN/NOTIFY` of cursors buiten een transactie via de pooler. Migraties (`prisma migrate`, advisory locks) gebruiken altijd `DATABASE_URL_MIGRATE` direct naar PostgreSQL. Voor productie moet de pooler per rol een eigen pool krijgen (`pool_size` afstemmen op `max_connections`), draaien in `livcoach-data` en alleen vanuit de namespaces van de API en workers bereikbaar zijn.
+
+Tests die tijdelijke databases weggooien, sluiten eerst de pool ervan via de beheerconsole (`KILL <database>`, `POOLER_ADMIN_URL`), anders houden serververbindingen van andere rollen de database bezet.
 
 ## 7. Redis
 
@@ -241,7 +259,7 @@ Productiegegevens gaan nooit naar een andere omgeving.
 ## 14. CI
 
 - GitHub Actions op GitHub-hosted runners (D-076): lint, typecheck, tests en build bij elke pull request en bij elke push naar `main`.
-- De isolatietests draaien vanaf P1 in CI tegen een PostgreSQL-servicecontainer.
+- De isolatietests draaien vanaf P1 in CI tegen een PostgreSQL-servicecontainer, direct én achter PgBouncer (6.1). De Control Plane heeft een Playwright-rooktest in een eigen job (`e2e`): inloggen met TOTP, plan en onderneming aanmaken, blokkeren, logboek, uitloggen en een verlopen sessie, tegen de echte API, PostgreSQL en Redis.
 - Een self-hosted runner in het cluster, zoals bij de andere projecten, vraagt een wijziging in de deploymentrepository en volgt pas op verzoek.
 
 ## 15. Verplichte tests

@@ -92,3 +92,17 @@ const tenant = await db.lookupTenant({ slug }); // vóór login: alleen id, name
 ## Migraties P1.3
 
 `authorization` (permissions, role_permissions, standaardrechten per systeemrol, backfill), `subscriptions` (plannen, abonnementen, entitlements, provisioningfuncties) en `idempotency` (idempotency_keys). Elk met `down.sql`; `test:db` bevat de up/down/up-test.
+
+## Achter PgBouncer (transaction mode)
+
+`docker compose ... up -d pgbouncer` start PgBouncer op `127.0.0.1:6432` (configuratie in `infrastructure/docker/pgbouncer/`). De suite draait er volledig achter als de applicatieverbindingen naar de pooler wijzen; migraties blijven direct:
+
+```
+export DATABASE_URL_APP=postgresql://livcoach_app:livcoach_app_dev@127.0.0.1:6432/livcoach
+export DATABASE_URL_PLATFORM=postgresql://livcoach_platform:livcoach_platform_dev@127.0.0.1:6432/livcoach
+export DATABASE_URL_WORKER=postgresql://livcoach_worker:livcoach_worker_dev@127.0.0.1:6432/livcoach
+export POOLER_ADMIN_URL=postgresql://livcoach:livcoach_dev@127.0.0.1:6432/pgbouncer
+pnpm test:db && pnpm test:int
+```
+
+`tests/db/pooler.test.ts` draait alleen met `POOLER_ADMIN_URL`. Zie docs/INFRASTRUCTURE.md §6.1 voor de vereiste instellingen.

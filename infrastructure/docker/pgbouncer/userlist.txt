@@ -1,0 +1,8 @@
+; Alleen ontwikkelwachtwoorden (gelijk aan postgres/init/01-roles.sql). Productie gebruikt `auth_query`
+; of door de infrastructuur beheerde SCRAM-geheimen, nooit dit bestand.
+"livcoach_owner" "livcoach_owner_dev"
+"livcoach_app" "livcoach_app_dev"
+"livcoach_platform" "livcoach_platform_dev"
+"livcoach_worker" "livcoach_worker_dev"
+"livcoach_readonly" "livcoach_readonly_dev"
+"livcoach" "livcoach_dev"

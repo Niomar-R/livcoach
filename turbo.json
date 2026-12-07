@@ -22,7 +22,8 @@
         "DATABASE_URL_APP",
         "DATABASE_URL_PLATFORM",
         "DATABASE_URL_WORKER",
-        "DATABASE_URL_MIGRATE"
+        "DATABASE_URL_MIGRATE",
+        "POOLER_ADMIN_URL"
       ]
     },
     "test:int": {
@@ -34,7 +35,8 @@
         "DATABASE_URL_WORKER",
         "DATABASE_URL_MIGRATE",
         "REDIS_HOST",
-        "REDIS_PORT"
+        "REDIS_PORT",
+        "POOLER_ADMIN_URL"
       ]
     },
     "@livcoach/database#typecheck": {
@@ -49,7 +51,8 @@
         "DATABASE_URL_APP",
         "DATABASE_URL_PLATFORM",
         "DATABASE_URL_WORKER",
-        "DATABASE_URL_MIGRATE"
+        "DATABASE_URL_MIGRATE",
+        "POOLER_ADMIN_URL"
       ],
       "dependsOn": ["@livcoach/database#build"]
     }

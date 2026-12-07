@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { BrandingDto } from '../../../common/branding.js';
 import {
   IsEmail,
   IsNotEmpty,
+  IsOptional,
   IsString,
   IsUUID,
   Length,
@@ -27,6 +29,12 @@ export class TenantLookupResponseDto {
   @ApiProperty() tenantId!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ nullable: true, type: String }) primaryColor!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: BrandingDto,
+    description: 'Afgeleide tokens (D-126). `null`: gebruik het platformthema.',
+  })
+  branding!: BrandingDto | null;
 }
 
 export class LoginDto {
@@ -41,6 +49,18 @@ export class LoginDto {
 
 export class RefreshDto {
   @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(512) refreshToken!: string;
+}
+
+/** Verversen en uitloggen: het token staat in de body (bearer) of in het cookie (`X-Auth-Mode: cookie`). */
+export class OptionalRefreshDto {
+  @ApiPropertyOptional({
+    description: 'Alleen in bearer-modus; in cookiemodus komt het uit het cookie.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(512)
+  refreshToken?: string;
 }
 
 export class TokenPairResponseDto {
@@ -74,6 +94,7 @@ export class InvitationPreviewDto {
   @ApiProperty() tenantId!: string;
   @ApiProperty() tenantName!: string;
   @ApiProperty({ nullable: true, type: String }) primaryColor!: string | null;
+  @ApiProperty({ nullable: true, type: BrandingDto }) branding!: BrandingDto | null;
   @ApiProperty() email!: string;
   @ApiProperty() expiresAt!: Date;
 }

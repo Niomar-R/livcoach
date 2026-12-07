@@ -100,3 +100,99 @@ jobs:
       # Bouwt eerst @livcoach/database en @livcoach/domain (turbo: dependsOn ^build).
       - name: Integratietests (API en workers)
         run: pnpm test:int
+
+      # Dezelfde isolatie-, context- en API-tests achter PgBouncer in transaction mode (P1.4): migraties blijven
+      # direct, applicatie en workers lopen via de pooler (poort 6432). Zie docs/INFRASTRUCTURE.md §6.
+      - name: PgBouncer starten (transaction mode)
+        run: |
+          sed 's/host=postgres/host=127.0.0.1/' infrastructure/docker/pgbouncer/pgbouncer.ini > "$RUNNER_TEMP/pgbouncer.ini"
+          docker run -d --name pgbouncer --network host \
+            -v "$RUNNER_TEMP/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro" \
+            -v "$PWD/infrastructure/docker/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro" \
+            edoburu/pgbouncer:v1.25.1-p0
+          for i in $(seq 1 30); do pg_isready -h 127.0.0.1 -p 6432 && exit 0; sleep 1; done
+          docker logs pgbouncer
+          exit 1
+
+      - name: Databasetests achter PgBouncer
+        env:
+          DATABASE_URL_APP: postgresql://livcoach_app:livcoach_app_dev@127.0.0.1:6432/livcoach
+          DATABASE_URL_PLATFORM: postgresql://livcoach_platform:livcoach_platform_dev@127.0.0.1:6432/livcoach
+          DATABASE_URL_WORKER: postgresql://livcoach_worker:livcoach_worker_dev@127.0.0.1:6432/livcoach
+          POOLER_ADMIN_URL: postgresql://livcoach:livcoach_dev@127.0.0.1:6432/pgbouncer
+        run: pnpm --filter @livcoach/database test:db
+
+      - name: Integratietests achter PgBouncer
+        env:
+          DATABASE_URL_APP: postgresql://livcoach_app:livcoach_app_dev@127.0.0.1:6432/livcoach
+          DATABASE_URL_PLATFORM: postgresql://livcoach_platform:livcoach_platform_dev@127.0.0.1:6432/livcoach
+          DATABASE_URL_WORKER: postgresql://livcoach_worker:livcoach_worker_dev@127.0.0.1:6432/livcoach
+          POOLER_ADMIN_URL: postgresql://livcoach:livcoach_dev@127.0.0.1:6432/pgbouncer
+        run: pnpm test:int
+
+  # Rooktest van de Control Plane (Playwright, echte API, PostgreSQL en Redis): inloggen met TOTP,
+  # plan en onderneming aanmaken, blokkeren, logboek, uitloggen en een verlopen sessie.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: livcoach
+          POSTGRES_PASSWORD: livcoach_dev
+          POSTGRES_DB: livcoach
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U livcoach -d livcoach"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL_MIGRATE: postgresql://livcoach_owner:livcoach_owner_dev@127.0.0.1:5432/livcoach
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Databaserollen aanmaken
+        run: >-
+          psql "postgresql://livcoach:livcoach_dev@127.0.0.1:5432/livcoach"
+          -v ON_ERROR_STOP=1 -f infrastructure/docker/postgres/init/01-roles.sql
+
+      - name: Migraties uitvoeren (als livcoach_owner)
+        run: pnpm --filter @livcoach/database migrate:deploy
+
+      - name: Bouwen (API en Control Plane)
+        run: pnpm build
+
+      - name: Playwright-browser installeren
+        run: pnpm --filter @livcoach/admin exec playwright install --with-deps chromium
+
+      - name: Rooktest Control Plane
+        run: pnpm --filter @livcoach/admin test:e2e
+
+      - name: Rapport bewaren bij falen
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: apps/admin/test-results
+          retention-days: 7

@@ -6,3 +6,5 @@ dist/
 coverage/
 pnpm-lock.yaml
 database/migrations/
+test-results/
+playwright-report/

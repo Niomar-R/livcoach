@@ -8,6 +8,11 @@ import {
   NotFoundApiException,
   UnprocessableApiException,
 } from '../../../common/api-exception.js';
+import {
+  type BrandingDto,
+  brandingForDisplay,
+  requireValidBranding,
+} from '../../../common/branding.js';
 import { type Page, type PageQueryDto, paginate } from '../../../common/pagination.js';
 import {
   type IdempotencyContext,
@@ -44,6 +49,8 @@ export interface TenantCreated {
 
 export interface TenantDetail extends TenantSummary {
   primaryColor: string | null;
+  /** Afgeleide tokens van de huidige kleur; `null` als er geen (geldige) kleur is. */
+  branding: BrandingDto | null;
   planId: string | null;
   planName: string | null;
   subscriptionStatus: string | null;
@@ -131,6 +138,8 @@ export class PlatformTenantService {
     adminId: string,
     idem: IdempotencyContext | undefined,
   ): Promise<IdempotentResult<TenantCreated>> {
+    // Contrast en formaat van de kleur worden vóór alles gecontroleerd (DS-03): 422, niets aangemaakt.
+    const brand = requireValidBranding(input.primaryColor);
     const prepared = this.invitations.prepareOwnerInvitation({
       tenantName: input.name.trim(),
       email: input.ownerEmail,
@@ -165,7 +174,7 @@ export class PlatformTenantService {
             status: 'active',
           },
         });
-        await tx.tenantBranding.create({ data: { tenantId, primaryColor: input.primaryColor } });
+        await tx.tenantBranding.create({ data: { tenantId, primaryColor: brand.primaryColor } });
         await this.db.createSystemRolesIn(tx, tenantId);
         await this.subscriptions.assignPlanIn(tx, tenantId, plan, 'active');
         await this.db.provisionOwnerInvitation(tx, { tenantId, ...prepared });
@@ -181,7 +190,7 @@ export class PlatformTenantService {
         });
         return {
           tenant: summary(tenant),
-          primaryColor: input.primaryColor,
+          primaryColor: brand.primaryColor,
           planId: plan.id,
           ownerInvitation: {
             id: prepared.invitationId,
@@ -260,6 +269,7 @@ export class PlatformTenantService {
       return {
         ...summary(tenant),
         primaryColor: tenant.branding?.primaryColor ?? null,
+        branding: brandingForDisplay(tenant.branding?.primaryColor),
         planId: tenant.subscription?.planId ?? null,
         planName: tenant.subscription?.plan.name ?? null,
         subscriptionStatus: tenant.subscription?.status ?? null,

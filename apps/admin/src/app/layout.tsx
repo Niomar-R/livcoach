@@ -1,6 +1,8 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import './globals.css';
 
-export const metadata = { title: 'LivCoach Admin' };
+export const metadata: Metadata = { title: 'LivCoach Control Plane' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

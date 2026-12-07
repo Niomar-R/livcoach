@@ -7,6 +7,7 @@ import {
   InvalidCredentialsException,
   NotFoundApiException,
 } from '../../../common/api-exception.js';
+import { type BrandingDto, brandingForDisplay } from '../../../common/branding.js';
 import type { AppConfig } from '../../../config/app-config.js';
 import { RateLimiter } from '../../../infrastructure/rate-limiter.js';
 import { APP_CONFIG, APP_DATABASE } from '../../../infrastructure/tokens.js';
@@ -62,7 +63,12 @@ export class AuthService {
   async lookupTenant(
     key: { slug: string } | { loginCode: string },
     client: ClientInfo,
-  ): Promise<{ tenantId: string; name: string; primaryColor: string | null }> {
+  ): Promise<{
+    tenantId: string;
+    name: string;
+    primaryColor: string | null;
+    branding: BrandingDto | null;
+  }> {
     await enforceRateLimit(
       this.limiter,
       this.audit,
@@ -73,7 +79,12 @@ export class AuthService {
     );
     const tenant = await this.db.lookupTenant(key);
     if (tenant?.status !== 'active') throw new NotFoundApiException();
-    return { tenantId: tenant.id, name: tenant.name, primaryColor: tenant.primaryColor };
+    return {
+      tenantId: tenant.id,
+      name: tenant.name,
+      primaryColor: tenant.primaryColor,
+      branding: brandingForDisplay(tenant.primaryColor),
+    };
   }
 
   async login(

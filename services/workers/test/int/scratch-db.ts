@@ -49,6 +49,18 @@ export async function createScratchDatabase(): Promise<ScratchDatabase> {
   return {
     urls,
     async drop() {
+      // Via een pooler houden serververbindingen van andere rollen de database bezet: eerst de pool sluiten.
+      if (process.env.POOLER_ADMIN_URL) {
+        const pool = new pg.Client({ connectionString: process.env.POOLER_ADMIN_URL });
+        await pool.connect();
+        try {
+          await pool.query(`KILL ${name}`);
+        } catch {
+          // geen pool voor deze database: niets te sluiten
+        } finally {
+          await pool.end();
+        }
+      }
       const c = new pg.Client({ connectionString: migrateUrl });
       await c.connect();
       await c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);

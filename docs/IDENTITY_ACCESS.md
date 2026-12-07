@@ -63,7 +63,7 @@ Regels:
 - Na inloggen krijgt de client een **toegangstoken** met korte levensduur en een **verversingstoken** met lange levensduur.
 - Het toegangstoken is ondertekend en bevat `user_id`, `tenant_id`, `session_id` en het soort account. Het bevat geen rollen of rechten; die worden per request opgehaald en kort gecachet, zodat een ingetrokken recht snel effect heeft.
 - Het verversingstoken is een willekeurige waarde. Alleen de hash staat in `user_sessions`. Bij elk gebruik wordt het vervangen (rotatie). Wordt een al gebruikt token opnieuw aangeboden, dan geldt dat als diefstal: de hele sessie wordt ingetrokken en er komt een `security_events`-rij.
-- Web: beide tokens in `HttpOnly`, `Secure`, `SameSite`-cookies, met bescherming tegen CSRF op wijzigende verzoeken. Mobiel: in de beveiligde opslag van het besturingssysteem.
+- Web: beide tokens in `HttpOnly`, `Secure`, `SameSite`-cookies, met bescherming tegen CSRF op wijzigende verzoeken (ontwerp: §14). Mobiel: in de beveiligde opslag van het besturingssysteem, met `Authorization: Bearer`.
 - Een gebruiker ziet zijn actieve sessies en kan ze intrekken. Een eigenaar kan de sessies van een account binnen de eigen onderneming intrekken.
 - Sessies worden ingetrokken bij wachtwoordwijziging, bij deactiveren van het account en bij blokkeren van de onderneming.
 - WebSocket-verbindingen authenticeren met hetzelfde toegangstoken en worden verbroken zodra de sessie is ingetrokken.
@@ -177,7 +177,7 @@ Uit de roadmap, onderdeel tenantisolatie. Fase P1 is pas gereed als deze slagen 
 - Definitief domein (D-101); voorlopig `livcoach.knowtech.nl`.
 - Of tweestapsverificatie voor eigenaren verplicht wordt in plaats van beschikbaar.
 - Levensduur van tokens en sessies: vastgesteld in P1.2, zie §12.2. Bij de eerste productie-uitrol te toetsen aan het gebruik.
-- Cookie- en CSRF-modus voor Trainer Web: volgt in P1.4 (P1.2 levert alleen bearer-tokens in de response).
+- Cookie- en CSRF-modus: gebouwd in P1.4, zie §14. Open: de Trainer Web-schermen zelf (P2) en de keuze om de proxy per tenantsubdomein via de ingress te laten lopen (§14.1).
 - Herstelcodes voor TOTP en TOTP voor eigenaren en trainers (D-069, "beschikbaar"): niet gebouwd in P1.2; een platformbeheerder die zijn authenticator kwijt is, wordt opnieuw aangemaakt via het CLI-script.
 - Grotere lijst met gelekte wachtwoorden (§12.3): de meegeleverde startlijst is beperkt.
 - Inloggen met passkeys als latere uitbreiding.
@@ -188,11 +188,11 @@ Module Identity (`apps/api/src/modules/identity`), Platform-identity (`.../platf
 
 ### 12.1 Endpoints
 
-Alle paden staan onder `/api/v1`. Tokens staan in de response (bearer); cookie- en CSRF-modus voor web volgt in P1.4. Alles is beschermd tenzij gemarkeerd als openbaar; een endpoint zonder declaratie vraagt dus een geldig token.
+Alle paden staan onder `/api/v1`. Standaard staan tokens in de response (bearer); met de header `X-Auth-Mode: cookie` staan ze in cookies (§14). Alles is beschermd tenzij gemarkeerd als openbaar; een endpoint zonder declaratie vraagt dus een geldig token.
 
 | Methode en pad | Toegang | Doel |
 |---|---|---|
-| `POST /auth/tenant-lookup` | openbaar | `{ slug }` of `{ loginCode }`. Geeft `tenantId`, naam en primaire kleur, alleen voor een onderneming met status `active`; anders 404. |
+| `POST /auth/tenant-lookup` | openbaar | `{ slug }` of `{ loginCode }`. Geeft `tenantId`, naam, primaire kleur en `branding` (afgeleide tokens, [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) §10), alleen voor een onderneming met status `active`; anders 404. |
 | `POST /auth/login` | openbaar | `{ tenantId, email, password }`. Geeft `accessToken`, `refreshToken`, `expiresIn` en `user`. |
 | `POST /auth/refresh` | openbaar | `{ refreshToken }`. Geeft een nieuw paar (rotatie). |
 | `POST /auth/logout` | openbaar | `{ refreshToken }`. Trekt de sessie in; altijd 204. Werkt ook met een verlopen toegangstoken. |
@@ -261,3 +261,56 @@ Tenant: uitnodigingen (lijst, aanmaken, opnieuw versturen, intrekken), gebruiker
 ### 13.4 Idempotency-Key
 
 Aanmaken van tenants en uitnodigingen vereist `Idempotency-Key`. Claim en antwoord staan in dezelfde transactie; gelijktijdige verzoeken wachten op de unieke index en krijgen hetzelfde antwoord. Zelfde sleutel met andere inhoud geeft 409. Bewaartermijn 24 uur.
+
+## 14. Zoals gebouwd (P1.4): webmodus met cookies en CSRF (D-129)
+
+### 14.1 Architectuur: browser naar API
+
+De browser praat **uitsluitend met de eigen oorsprong** van de webapplicatie (Control Plane op `admin.<domein>`, Trainer Web op `<slug>.<domein>`). Een reverse proxy op die oorsprong stuurt `/api/v1/...` door naar de API. Voor `apps/admin` is dat een Next.js-rewrite (`next.config.ts`, alleen `/api/v1/platform/*`, doel uit `API_INTERNAL_URL` bij het bouwen); in productie kan de ingress `/api/v1/` op dezelfde host rechtstreeks naar de API routeren, wat dezelfde werking geeft zonder Next in het pad. Er is bewust **geen** Next-BFF die tokens vasthoudt of vertaalt: de proxy is transparant en ziet geen sessiegegevens. Gevolgen:
+
+- Cookies zijn **host-only** (geen `Domain`): een cookie van `gerr.<domein>` bestaat niet op `jan.<domein>` of op `admin.<domein>`. Tenants zien elkaars sessie dus niet, ook niet door een fout in de applicatie.
+- `SameSite=Strict` is bruikbaar, omdat elk API-verzoek van dezelfde oorsprong komt.
+- CORS is voor de webapps niet nodig. Het staat wel aan voor geconfigureerde origins (`API_CORS_ORIGINS`: exacte vergelijking op schema, host en poort; één wildcardlabel zoals `https://*.<domein>` mag; nooit `*`) met `credentials: true` en de headers `Content-Type`, `Authorization`, `Idempotency-Key`, `X-CSRF-Token`, `X-Auth-Mode`. Elke andere origin krijgt geen CORS-headers.
+- Alternatief dat is verworpen: de browser rechtstreeks naar `api.<domein>` laten praten (cross-origin, `SameSite=None` of een `Domain=.<domein>`-cookie dat door elk subdomein leesbaar is, en CORS met credentials voor alle tenantsubdomeinen). Het is minder veilig en vraagt meer configuratie.
+
+### 14.2 Modus kiezen
+
+De client kiest de modus per verzoek: `X-Auth-Mode: cookie` op `login`, `refresh` en `logout` (tenant en platform) zet de cookiemodus aan; zonder die header werkt alles als voorheen met tokens in de body (mobiel, API-clients, tests). Een andere waarde is 400. Op beveiligde routes geldt: `Authorization: Bearer` als die er is (en dan geen CSRF-controle: een andere site kan die header niet meesturen), anders het toegangscookie van het actortype van de route. Een tenantcookie werkt dus nooit op een platformroute en omgekeerd (eigen cookienamen, eigen geheim en `aud`).
+
+### 14.3 Cookies
+
+| Cookie | Inhoud | Attributen |
+|---|---|---|
+| `__Host-lc_at` / `__Host-lc_pat` | Toegangstoken (tenant / platform) | `HttpOnly; Secure; SameSite=Strict; Path=/`; `Max-Age` = levensduur toegangstoken |
+| `__Secure-lc_rt` / `__Secure-lc_prt` | Verversingstoken | `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth` resp. `/api/v1/platform/auth`; `Max-Age` = rollende levensduur |
+| `__Host-lc_csrf` / `__Host-lc_pcsrf` | CSRF-token | `Secure; SameSite=Strict; Path=/`; **niet** HttpOnly (JavaScript leest het) |
+
+- `__Host-` verbiedt `Domain` en eist `Path=/` en `Secure`: een sibling-subdomein kan het cookie niet overschrijven (cookie tossing). Het verversingstoken krijgt `__Secure-` met een beperkt pad: `__Host-` eist `Path=/`, en het verversingstoken hoort alleen naar de auth-endpoints te gaan. Dat de beperking op pad en niet op host steunt, is acceptabel omdat het cookie host-only is.
+- `COOKIE_SECURE` staat standaard aan. Alleen lokaal over http (`COOKIE_SECURE=false`) vervallen `Secure` en de prefixen (browsers weigeren prefixen zonder `Secure`).
+- Antwoorden van `/auth/...` krijgen `Cache-Control: no-store`.
+- In de body van login, refresh en `me` staan in cookiemodus geen tokens; de client ziet ze nooit.
+
+### 14.4 CSRF
+
+Wijzigende verzoeken (`POST`, `PUT`, `PATCH`, `DELETE`) die met een cookie zijn geauthenticeerd, vragen om beide controles; `GET`, `HEAD` en `OPTIONS` hebben geen bijwerkingen en slaan ze over:
+
+1. **Origin-controle.** `Origin` (zo niet aanwezig de oorsprong van `Referer`) moet overeenkomen met `API_CORS_ORIGINS`. Ontbreken beide, of is de waarde `null`, dan volgt 403 `csrf_origin`. Dezelfde controle geldt voor inloggen in cookiemodus (login-CSRF: een andere site kan geen sessie opdringen) en voor verversen en uitloggen.
+2. **Dubbele verzending, gebonden aan de sessie.** Het CSRF-cookie bevat `nonce.HMAC-SHA256(CSRF_SECRET, "csrf.v1|actor|sessie-id|nonce")`. De client stuurt dezelfde waarde als `X-CSRF-Token`; de server eist gelijkheid met het cookie (constante tijd) én een geldige handtekening voor de sessie van het toegangstoken. Een aanvaller kan een eigen paar niet maken (geheim) en niet van een andere sessie lenen (sessie-id in de MAC), ook niet als hij het cookie zelf weet te zetten. Anders 403 `csrf_token`.
+
+Elke weigering komt als `csrf_rejected` in `security_events`. Verversen en uitloggen in cookiemodus controleren Origin en CSRF-token tegen de sessie uit het verversingscookie; een CSRF-fout wist de cookies niet (het verzoek is niet van de gebruiker), een geweigerde verversing wel.
+
+### 14.5 Verversen door een webclient
+
+Het verversingstoken roteert en hergebruik trekt de sessie in (§12.2). De client (`@livcoach/api-client`) ververst daarom nooit parallel: binnen een tabblad is het één lopende verversing, tussen tabbladen serialiseert een Web Lock (`navigator.locks`) het, en een tabblad dat wacht, slaat de verversing over als een ander tabblad die net heeft gedaan (tijdstip in `localStorage`). Bij 401 volgt één verversing en één herhaling; lukt dat niet, dan gaat de gebruiker naar het inlogscherm met een melding.
+
+### 14.6 Nieuwe endpoints en wijzigingen
+
+| Pad | Toegang | Doel |
+|---|---|---|
+| `GET /platform/auth/me` | platform | Nu ook `email`. |
+| `GET /tenant/branding` | elke tenantgebruiker | Eigen huisstijl met afgeleide tokens en versie ([DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) §10). |
+| `PUT /platform/tenants/:id/branding` | platform | Primaire kleur wijzigen (422 bij onvoldoende contrast). |
+| `POST /platform/branding/preview` | platform | Voorbeeld van afgeleide tokens, zonder opslaan. |
+| `GET /platform/dashboard` | platform | Aantallen ondernemingen per status. |
+
+`refreshToken` in de body van `refresh` en `logout` is optioneel (alleen vereist in bearer-modus, anders 400 `refresh_token_required`).

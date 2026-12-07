@@ -197,3 +197,37 @@ Het ontwerp volgt WCAG 2.2 niveau AA als minimum voor web en mobiel. Of een form
 | 9 | Meertaligheid | Niet vastgelegd; aanname Nederlands. |
 | 10 | Branding van tenant-e-mails en facturen-PDF's | Of het tenantlogo en de kleuren daarin worden toegepast, hoort bij [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md) en de communicatiemodule. |
 | 11 | Afleiding van tenanttokens in de native apps | Besloten (D-126): de API levert de afgeleide tokens; de apps rekenen niets af. |
+
+## 10. Zoals gebouwd (P1.4): afleiding van tenanttokens
+
+`packages/design-system` (`@livcoach/design-system`) bevat de afleiding als pure, deterministische functie `deriveTenantTokens(#RRGGBB)`; de API (`apps/api/src/common/branding.ts`) is de enige die haar aanroept en levert de uitkomst (D-126). Er is nog geen platformmerk: voor het contrast geldt `#ffffff` als neutraal oppervlak (rekenreferentie, geen merkkeuze) en de Control Plane gebruikt tijdelijke neutrale kleuren (`apps/admin/src/app/globals.css`).
+
+### 10.1 Tokens
+
+| Token | Afleiding |
+|---|---|
+| `color.action.primary` | de primaire kleur, genormaliseerd naar `#rrggbb` |
+| `color.action.on-primary` | wit of zwart, wat het meeste contrast geeft; voor elke kleur minimaal 4,58 : 1 |
+| `color.action.primary.hover` / `.pressed` | 12 % resp. 24 % gemengd richting zwart (bij witte tekst) of wit (bij zwarte tekst): het contrast met `on-primary` neemt niet af. Voor bijna zwart (luminantie < 0,01) gaat de menging naar wit, anders zou er geen verschil zijn |
+| `color.action.primary.disabled` | 60 % primair in wit |
+| `color.action.on-primary.disabled` | wit of zwart, wat het meeste contrast geeft op `disabled` (uitgeschakeld is uitgezonderd van de contrasteis) |
+| `color.brand.subtle` | 8 % primair in wit |
+| `color.brand.text` | de primaire kleur, in stappen van 1 % richting zwart gemengd tot minimaal 4,5 : 1 tegen het oppervlak én tegen `brand.subtle` |
+| `color.action.focus` | gelijk aan `brand.text`: minimaal 4,5 : 1, ruim boven de 3 : 1 voor de focusindicator (DS-08) |
+
+Alle menging is op hele kanaalwaarden afgerond, zodat Swift en Kotlin later hetzelfde resultaat kunnen reproduceren; de testset in `tenant-tokens.test.ts` bevat een vaste referentieuitvoer voor DS-07. De afleidingsversie (`DERIVATION_VERSION`) staat in de API-respons.
+
+### 10.2 Validatie (§6.2)
+
+- Formaat `#RRGGBB` (anders 400 bij de DTO, `invalid_color` bij de afleiding).
+- De primaire kleur moet als vlak of rand minimaal 3 : 1 halen tegen het oppervlak. Anders **422 `color_contrast_insufficient`** met in `details` het berekende `contrast`, de eis (`required`) en de dichtstbijzijnde toegestane kleur (`suggestion`: zelfde tint, donkerder, 1 %-stappen); er wordt niets opgeslagen of automatisch gecorrigeerd. Geldt bij onderneming aanmaken en bij kleur wijzigen.
+- Een onleesbare `on-primary` komt niet voor: wit of zwart haalt altijd 4,5 : 1. De weigeringsregel uit §6.2 punt 2 is daarmee praktisch leeg maar blijft in de code als vangnet.
+- Een opgeslagen kleur die de huidige regels niet meer haalt (bijvoorbeeld van vóór de validatie) wordt niet geleverd: de API geeft `branding: null` en de client gebruikt het platformthema (DS-09).
+
+### 10.3 Levering en caching
+
+`branding` = `{ primaryColor, version, derivationVersion, tokens }`. `version` is een hash (SHA-256, 16 hex-tekens) over de afleidingsversie en alle tokens; hij verandert bij een andere kleur of nieuwe regels (DS-10). Te vinden in: `POST /auth/tenant-lookup`, `GET /auth/invitations/:token`, `GET /tenant/branding` (met ETag en `304`) en het tenantdetail van de Control Plane. De primaire kleur wijzigen kan alleen via `PUT /platform/tenants/:id/branding`; er is geen schrijfroute voor tenants (DS-05). Er is geen migratie nodig: de versie is afgeleid, `tenant_branding` bleef ongewijzigd.
+
+### 10.4 Voorbeeld in de Control Plane
+
+De instelpagina toont het voorbeeld (knoppen in alle toestanden, link- en tekstvoorbeeld, focusring, tokentabel, contrastwaarden) op basis van `POST /platform/branding/preview`: de frontend rekent niets zelf uit (regel 5). Bij een onvoldoende kleur toont het de melding met contrast en een knop om de voorgestelde kleur over te nemen.

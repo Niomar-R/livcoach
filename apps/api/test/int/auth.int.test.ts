@@ -90,10 +90,11 @@ describe('identity: inloggen, sessies, uitnodigen, herstel, platformbeheerders',
         .post(`${API}/auth/tenant-lookup`)
         .send({ slug: tenantA.slug })
         .expect(200);
-      expect(bySlug.body).toEqual({
+      expect(bySlug.body).toMatchObject({
         tenantId: tenantA.id,
         name: 'Tenant alpha',
         primaryColor: '#123456',
+        branding: { primaryColor: '#123456', tokens: { 'color.action.primary': '#123456' } },
       });
       const byCode = await http()
         .post(`${API}/auth/tenant-lookup`)

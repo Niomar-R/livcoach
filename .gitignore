@@ -18,3 +18,7 @@ next-env.d.ts
 
 # Prisma-client (gegenereerd door `prisma generate`)
 database/generated/
+
+# Playwright
+test-results/
+playwright-report/

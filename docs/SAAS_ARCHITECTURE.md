@@ -394,3 +394,11 @@ De modulaire monoliet is zo ingericht dat een module later kan worden afgesplits
 ## Zoals gebouwd (P1.3)
 
 Paragrafen 4.8 (entitlement-controle per endpoint) en 4.9 (Idempotency-Key) zijn geïmplementeerd zoals beschreven in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13. Paginering (4.5): cursor-gebaseerd op uuidv7-id, parameters `limit` (standaard 25, maximaal 100) en `cursor` (base64url); antwoord `{ items, nextCursor }` (optioneel `total` bij `includeTotal=true`). Modules: `access-control`, `subscriptions`, `tenants`.
+
+## Zoals gebouwd (P1.4)
+
+**Control Plane (`apps/admin`).** Next.js App Router, volledig client-side gerenderd; alle gegevens via de API, geen businesslogica en geen berekeningen in de frontend. Pagina's: inloggen (wachtwoord + TOTP), dashboard (aantallen per status), ondernemingen (lijst met zoeken en filter, aanmaken met live huisstijlvoorbeeld en `Idempotency-Key`, detail met status, abonnement, modules, huisstijl en accounts), abonnementsplannen en een audit- en beveiligingslog met filters. Neutrale, toegankelijke UI (toetsenbord, labels, zichtbare focus, `lang="nl"`); het platformmerk bestaat nog niet. Verbinding: browser naar dezelfde oorsprong, een transparante proxy naar de API en tokens in HttpOnly-cookies (D-129, [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §14). Beveiligingsheaders via `next.config.ts` (`frame-ancestors 'none'`, `nosniff`, `Referrer-Policy: same-origin`, `no-store`); een volledige CSP met nonce volgt zodra het platformmerk en de scripts vastliggen.
+
+**API-client.** `packages/api-client` bevat de typed `PlatformClient` (cookiemodus, CSRF-header, verversen bij 401 met één vlucht en een Web Lock, foutafhandeling) en `API_OPERATIONS`; een integratietest controleert dat elke operatie in de OpenAPI-specificatie (`/api/v1/docs-json`) staat. De typen zijn handmatig onderhouden; genereren uit de specificatie is een mogelijke verbetering zodra het aantal operaties groeit. De apps (Swift/Kotlin) gebruiken de specificatie zelf (D-080).
+
+**Dev-seed.** `pnpm --filter @livcoach/api dev:seed` maakt lokaal een platformbeheerder, een ontwikkelplan en een voorbeeldonderneming met placeholderwaarden aan en weigert een niet-lokale database.

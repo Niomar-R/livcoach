@@ -11,6 +11,7 @@ import {
 import {
   InvalidCredentialsException,
   RateLimitedException,
+  UnauthenticatedException,
 } from '../../../common/api-exception.js';
 import type { AppConfig } from '../../../config/app-config.js';
 import { RateLimiter } from '../../../infrastructure/rate-limiter.js';
@@ -129,6 +130,15 @@ export class PlatformAuthService {
         admin: { id: admin.id, email: admin.email },
       };
     });
+  }
+
+  /** E-mailadres van een platformbeheerder (voor de Control Plane-UI). */
+  async emailOf(adminId: string): Promise<string> {
+    const admin = await this.db.transaction((tx) =>
+      tx.platformAdmin.findUnique({ where: { id: adminId }, select: { email: true } }),
+    );
+    if (!admin) throw new UnauthenticatedException();
+    return admin.email;
   }
 
   /**

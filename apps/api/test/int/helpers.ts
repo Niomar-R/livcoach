@@ -34,6 +34,9 @@ export const TEST_ENV: Record<string, string> = {
   AUTH_PLATFORM_ACCESS_SECRET: 'test-platform-access-secret-0123456789abc',
   MFA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
   OUTBOX_SECRET_KEY: Buffer.alloc(32, 2).toString('base64'),
+  CSRF_SECRET: 'test-csrf-secret-0123456789abcdef-0123456789',
+  COOKIE_SECURE: 'false',
+  API_CORS_ORIGINS: 'http://localhost:3001,http://localhost:3000',
   // Snel hashen in tests; productiewaarden staan in de configuratie.
   ARGON2_MEMORY_KIB: '8192',
   ARGON2_TIME_COST: '1',
@@ -103,6 +106,18 @@ export async function createTestEnv(
     async close() {
       await app.close();
       await redis.quit();
+      // Via een pooler houden serververbindingen van andere rollen de database bezet: eerst de pool sluiten.
+      if (process.env.POOLER_ADMIN_URL) {
+        const pool = new pg.Client({ connectionString: process.env.POOLER_ADMIN_URL });
+        await pool.connect();
+        try {
+          await pool.query(`KILL ${name}`);
+        } catch {
+          // geen pool voor deze database: niets te sluiten
+        } finally {
+          await pool.end();
+        }
+      }
       const c = new pg.Client({ connectionString: baseUrls.migrate });
       await c.connect();
       await c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
@@ -170,4 +185,47 @@ export async function platformAdminLogin(
     .send({ email, password, totp: totpCode(created.totpSecret, totpStep(Date.now())) })
     .expect(200);
   return { token: (res.body as { accessToken: string }).accessToken, adminId: created.id, email };
+}
+
+export const ADMIN_ORIGIN = 'http://localhost:3001';
+export const WEB_ORIGIN = 'http://localhost:3000';
+
+/** Cookies uit een response als naam naar waarde. */
+export function cookiesOf(res: request.Response): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of (res.headers['set-cookie'] as unknown as string[] | undefined) ?? []) {
+    const pair = line.split(';')[0] ?? '';
+    const index = pair.indexOf('=');
+    out[pair.slice(0, index)] = pair.slice(index + 1);
+  }
+  return out;
+}
+
+/** De ruwe `Set-Cookie`-regel van één cookie (met attributen). */
+export function setCookieLine(res: request.Response, name: string): string | undefined {
+  return ((res.headers['set-cookie'] as unknown as string[] | undefined) ?? []).find((line) =>
+    line.startsWith(`${name}=`),
+  );
+}
+
+/** `Cookie`-header uit een cookiemap. */
+export const cookieHeader = (jar: Record<string, string>): string =>
+  Object.entries(jar)
+    .map(([name, value]) => `${name}=${value}`)
+    .join('; ');
+
+/** Maakt een platformbeheerder aan en geeft e-mail, wachtwoord en een verse TOTP-code. */
+export async function newPlatformAdmin(
+  app: INestApplication,
+  label = 'web',
+): Promise<{ id: string; email: string; password: string; totp: () => string }> {
+  const email = `${label}-${randomBytes(3).toString('hex')}@example.com`;
+  const password = 'control plane passphrase 42';
+  const created = await app.get(PlatformAuthService).createAdmin({ email, password });
+  return {
+    id: created.id,
+    email,
+    password,
+    totp: () => totpCode(created.totpSecret, totpStep(Date.now())),
+  };
 }

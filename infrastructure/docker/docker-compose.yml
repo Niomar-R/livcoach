@@ -22,6 +22,24 @@ services:
       retries: 10
       start_period: 10s
 
+  # Connection pooler in transaction mode (DATABASE_DESIGN.md §3.3, INFRASTRUCTURE.md §6). Applicatie en
+  # workers verbinden lokaal naar keuze direct (5432) of via de pooler (6432); migraties altijd direct.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.1-p0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${PGBOUNCER_PORT:-6432}:6432'
+    volumes:
+      - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -p 6432 -U livcoach']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   redis:
     image: redis:8-alpine
     command: ['redis-server', '--appendonly', 'yes']

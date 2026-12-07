@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Post,
   Req,
+  Res,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -17,10 +18,12 @@ import {
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { BadRequestApiException } from '../../../common/api-exception.js';
 import { AuthenticatedOnly, NoModule } from '../../access-control/public/declarations.js';
 import { AuthService } from '../application/auth.service.js';
 import { InvitationService } from '../application/invitation.service.js';
 import { PasswordResetService } from '../application/password-reset.service.js';
+import { WebAuthService } from '../application/web-auth.service.js';
 import { type AuthContext, CurrentAuth, Public } from '../public/auth-context.js';
 import { clientInfo } from './client-info.js';
 import {
@@ -33,15 +36,19 @@ import {
   LoginResponseDto,
   MeResponseDto,
   PasswordResetConfirmDto,
+  OptionalRefreshDto,
   PasswordResetRequestDto,
-  RefreshDto,
   SessionDto,
   TenantLookupDto,
   TenantLookupResponseDto,
   TokenPairResponseDto,
 } from './dto.js';
 
-type Req = Parameters<typeof clientInfo>[0];
+type Req = Parameters<typeof clientInfo>[0] & { method?: string };
+type Res = Parameters<WebAuthService['setSession']>[0];
+
+const refreshTokenRequired = () =>
+  new BadRequestApiException('refresh_token_required', 'Het verversingstoken ontbreekt.');
 
 @ApiTags('auth')
 @NoModule()
@@ -51,6 +58,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly invitations: InvitationService,
     private readonly resets: PasswordResetService,
+    private readonly web: WebAuthService,
   ) {}
 
   @Public()
@@ -65,16 +73,46 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @ApiOkResponse({ type: LoginResponseDto })
-  login(@Body() dto: LoginDto, @Req() req: Req): Promise<LoginResponseDto> {
-    return this.auth.login(dto, clientInfo(req));
+  @ApiOkResponse({
+    type: LoginResponseDto,
+    description:
+      'Bearer-modus: tokens in de body. Met `X-Auth-Mode: cookie` (Trainer Web): tokens in HttpOnly-cookies, de body bevat alleen `user` en `expiresIn`.',
+  })
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Req,
+    @Res({ passthrough: true }) res: Res,
+  ): Promise<LoginResponseDto | { user: LoginResponseDto['user']; expiresIn: number }> {
+    const cookieMode = this.web.isCookieMode(req);
+    // Ook inloggen vraagt om een toegestane oorsprong: zo kan een andere site geen sessie opdringen.
+    if (cookieMode) this.web.assertAllowedOrigin(req);
+    const result = await this.auth.login(dto, clientInfo(req));
+    if (!cookieMode) return result;
+    const sessionId = this.web.sessionIdFromRefreshToken('user', result.refreshToken);
+    if (!sessionId) throw new Error('verversingstoken zonder sessie-id');
+    this.web.setSession(res, 'user', sessionId, result);
+    return { user: result.user, expiresIn: result.expiresIn };
   }
 
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @ApiOkResponse({ type: TokenPairResponseDto })
-  refresh(@Body() dto: RefreshDto, @Req() req: Req): Promise<TokenPairResponseDto> {
+  @ApiOkResponse({
+    type: TokenPairResponseDto,
+    description:
+      'Bearer-modus: nieuw tokenpaar in de body. Cookiemodus: nieuwe cookies en `{ expiresIn }`; vereist `X-CSRF-Token`.',
+  })
+  async refresh(
+    @Body() dto: OptionalRefreshDto,
+    @Req() req: Req,
+    @Res({ passthrough: true }) res: Res,
+  ): Promise<TokenPairResponseDto | { expiresIn: number }> {
+    if (this.web.isCookieMode(req)) {
+      return this.web.refreshViaCookies(req, res, 'user', (token) =>
+        this.auth.refresh(token, clientInfo(req)),
+      );
+    }
+    if (!dto.refreshToken) throw refreshTokenRequired();
     return this.auth.refresh(dto.refreshToken, clientInfo(req));
   }
 
@@ -82,7 +120,18 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
-  async logout(@Body() dto: RefreshDto, @Req() req: Req): Promise<void> {
+  async logout(
+    @Body() dto: OptionalRefreshDto,
+    @Req() req: Req,
+    @Res({ passthrough: true }) res: Res,
+  ): Promise<void> {
+    if (this.web.isCookieMode(req)) {
+      await this.web.logoutViaCookies(req, res, 'user', (token) =>
+        this.auth.logout(token, clientInfo(req)),
+      );
+      return;
+    }
+    if (!dto.refreshToken) throw refreshTokenRequired();
     await this.auth.logout(dto.refreshToken, clientInfo(req));
   }
 
