@@ -32,7 +32,10 @@ export type SessionRevokeReason =
   | 'password_changed'
   | 'password_reset'
   | 'user_deactivated'
-  | 'refresh_token_reuse';
+  | 'refresh_token_reuse'
+  | 'admin_revoked'
+  | 'tenant_blocked'
+  | 'platform_blocked';
 
 const DEVICE_MAX = 200;
 

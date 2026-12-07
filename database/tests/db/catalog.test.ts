@@ -42,6 +42,10 @@ describe('catalogus: tenantisolatie aanwezig', () => {
         'audit_logs',
         'security_events',
         'outbox_events',
+        'role_permissions',
+        'subscriptions',
+        'module_entitlements',
+        'idempotency_keys',
       ]),
     );
   });
@@ -68,21 +72,29 @@ describe('catalogus: tenantisolatie aanwezig', () => {
     expect(rows).toEqual([]);
   });
 
-  it('tabellen zonder tenant_id zijn expliciet platformbreed en niet bereikbaar voor de applicatierol', async () => {
+  it('tabellen zonder tenant_id zijn expliciet platformbreed; de applicatierol leest er alleen `tenants` en `permissions`', async () => {
     const { rows } = await pool.query(`
       SELECT c.relname AS "table",
-             has_any_column_privilege('livcoach_app', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES') AS app_access
+             has_any_column_privilege('livcoach_app', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES') AS app_access,
+             has_any_column_privilege('livcoach_app', c.oid, 'INSERT, UPDATE, REFERENCES') AS app_write
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> '_prisma_migrations'
         AND NOT EXISTS (SELECT 1 FROM pg_attribute a
                         WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
       ORDER BY 1`);
     expect(rows.map((r) => r.table)).toEqual([
+      'permissions',
       'platform_admin_sessions',
       'platform_admins',
+      'subscription_plans',
       'tenants',
     ]);
-    expect(rows.filter((r) => r.table !== 'tenants' && r.app_access)).toEqual([]);
+    // Alleen `tenants` (eigen rij, via RLS) en `permissions` (vaste lijst, alleen lezen) zijn bereikbaar.
+    expect(rows.filter((r) => r.app_access).map((r) => r.table)).toEqual([
+      'permissions',
+      'tenants',
+    ]);
+    expect(rows.find((r) => r.table === 'permissions')?.app_write).toBe(false);
   });
 
   it('de applicatierol is geen superuser en heeft geen BYPASSRLS', async () => {

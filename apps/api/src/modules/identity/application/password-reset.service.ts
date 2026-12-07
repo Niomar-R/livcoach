@@ -1,12 +1,16 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import type { AppDatabase } from '@livcoach/database';
+import type { AppDatabase, TenantTransaction } from '@livcoach/database';
 import { normalizeEmail } from '@livcoach/domain';
-import { ApiException } from '../../../common/api-exception.js';
+import {
+  ApiException,
+  ConflictApiException,
+  NotFoundApiException,
+} from '../../../common/api-exception.js';
 import type { AppConfig } from '../../../config/app-config.js';
 import { OutboxWriter } from '../../../infrastructure/outbox-writer.js';
 import { RateLimiter } from '../../../infrastructure/rate-limiter.js';
 import { APP_CONFIG, APP_DATABASE } from '../../../infrastructure/tokens.js';
-import { AuditService } from '../../audit/public/audit.service.js';
+import { type ActorType, AuditService } from '../../audit/public/audit.service.js';
 import { PasswordHasher } from '../infrastructure/password-hasher.js';
 import { PasswordPolicy } from '../infrastructure/password-policy.js';
 import { hashSecret, newSecret, TokenService } from '../infrastructure/tokens.js';
@@ -79,31 +83,9 @@ export class PasswordResetService {
         });
         if (user?.status !== 'active') return;
 
-        // Eerdere, nog openstaande tokens vervallen: alleen de nieuwste link werkt.
-        await tx.passwordResetToken.updateMany({
-          where: { tenantId, userId: user.id, usedAt: null },
-          data: { usedAt: new Date() },
-        });
-        const secret = newSecret();
-        const expiresAt = new Date(Date.now() + this.config.auth.passwordResetTtlSeconds * 1000);
-        await tx.passwordResetToken.create({
-          data: { tenantId, userId: user.id, tokenHash: hashSecret(secret), expiresAt },
-        });
-        await this.outbox.add(tx, {
-          tenantId,
-          eventType: 'identity.password_reset.requested',
-          payload: { template: 'password_reset', userId: user.id },
-          secret: {
-            to: user.email,
-            token: this.tokens.formatResetToken(tenantId, secret),
-            tenantName: tenant.name,
-            expiresAt: expiresAt.toISOString(),
-          },
-        });
-        await this.audit.log(tx, tenantId, {
+        await this.issueToken(tx, tenantId, tenant.name, user, {
           actor: { type: 'user', id: user.id },
           action: 'auth.password_reset.requested',
-          target: { type: 'user', id: user.id },
           ip: client.ip,
         });
       });
@@ -115,6 +97,87 @@ export class PasswordResetService {
         remaining = this.config.auth.resetRequestMinMs - (Date.now() - started);
       }
     }
+  }
+
+  /**
+   * Maakt een herstel-token aan en legt de mail vast in de outbox, in de lopende transactie. Eerdere,
+   * nog openstaande tokens vervallen: alleen de nieuwste link werkt. De mail gaat naar het adres van
+   * het account zelf.
+   */
+  private async issueToken(
+    tx: TenantTransaction,
+    tenantId: string,
+    tenantName: string,
+    user: { id: string; email: string },
+    audit: {
+      actor: { type: ActorType; id: string };
+      action: string;
+      ip: string | null;
+      metadata?: Record<string, unknown>;
+    },
+  ): Promise<void> {
+    await tx.passwordResetToken.updateMany({
+      where: { tenantId, userId: user.id, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    const secret = newSecret();
+    const expiresAt = new Date(Date.now() + this.config.auth.passwordResetTtlSeconds * 1000);
+    await tx.passwordResetToken.create({
+      data: { tenantId, userId: user.id, tokenHash: hashSecret(secret), expiresAt },
+    });
+    await this.outbox.add(tx, {
+      tenantId,
+      eventType: 'identity.password_reset.requested',
+      payload: { template: 'password_reset', userId: user.id },
+      secret: {
+        to: user.email,
+        token: this.tokens.formatResetToken(tenantId, secret),
+        tenantName,
+        expiresAt: expiresAt.toISOString(),
+      },
+    });
+    await this.audit.log(tx, tenantId, {
+      actor: audit.actor,
+      action: audit.action,
+      target: { type: 'user', id: user.id },
+      ip: audit.ip,
+      ...(audit.metadata ? { metadata: audit.metadata } : {}),
+    });
+  }
+
+  /**
+   * Een platformbeheerder zet een wachtwoordherstel in gang voor een account van een onderneming
+   * (IDENTITY_ACCESS.md §8). De platformrol raakt `password_reset_tokens` niet: dit loopt via de
+   * applicatierol binnen de tenanttransactie van de onderneming, met de beheerder als actor in de audit.
+   */
+  async startForUser(
+    tenantId: string,
+    userId: string,
+    admin: { id: string },
+    client: ClientInfo,
+  ): Promise<void> {
+    await this.db.withTenant(tenantId, async (tx) => {
+      const tenant = await tx.tenant.findUnique({
+        where: { id: tenantId },
+        select: { status: true, name: true },
+      });
+      const user = await tx.user.findUnique({
+        where: { tenantId_id: { tenantId, id: userId } },
+        select: { id: true, email: true, status: true },
+      });
+      if (!tenant || !user) throw new NotFoundApiException();
+      if (tenant.status !== 'active' || user.status !== 'active') {
+        throw new ConflictApiException(
+          'account_not_active',
+          'Het account of de onderneming is niet actief.',
+        );
+      }
+      await this.issueToken(tx, tenantId, tenant.name, user, {
+        actor: { type: 'platform_admin', id: admin.id },
+        action: 'platform.user.password_reset_started',
+        ip: client.ip,
+      });
+    });
   }
 
   async confirm(input: { token: string; password: string }, client: ClientInfo): Promise<void> {

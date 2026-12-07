@@ -9,6 +9,7 @@ export {
 } from './app-client.js';
 export {
   createPlatformDatabase,
+  type OwnerInvitationInput,
   type PlatformDatabase,
   type PlatformTransaction,
 } from './platform-client.js';

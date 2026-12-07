@@ -17,6 +17,7 @@ import {
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { AuthenticatedOnly, NoModule } from '../../access-control/public/declarations.js';
 import { AuthService } from '../application/auth.service.js';
 import { InvitationService } from '../application/invitation.service.js';
 import { PasswordResetService } from '../application/password-reset.service.js';
@@ -43,6 +44,7 @@ import {
 type Req = Parameters<typeof clientInfo>[0];
 
 @ApiTags('auth')
+@NoModule()
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -85,6 +87,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AuthenticatedOnly()
   @Get('me')
   @ApiOkResponse({ type: MeResponseDto })
   me(@CurrentAuth() auth: AuthContext): MeResponseDto {
@@ -92,6 +95,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AuthenticatedOnly()
   @Get('sessions')
   @ApiOkResponse({ type: SessionDto, isArray: true })
   sessions(@CurrentAuth() auth: AuthContext): Promise<SessionDto[]> {
@@ -99,6 +103,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AuthenticatedOnly()
   @Delete('sessions/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse()
@@ -111,6 +116,7 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
+  @AuthenticatedOnly()
   @Post('password/change')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Alle sessies zijn ingetrokken; opnieuw inloggen.' })

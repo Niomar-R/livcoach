@@ -40,3 +40,31 @@ export class RateLimitedException extends ApiException {
     );
   }
 }
+
+/** 403: geen recht of module uitgeschakeld (SAAS_ARCHITECTURE.md §4.4). */
+export class ForbiddenApiException extends ApiException {
+  constructor(code: string, message: string) {
+    super(HttpStatus.FORBIDDEN, code, message);
+  }
+}
+
+/** 409: de aanvraag botst met de huidige toestand (of met een eerder gebruikte Idempotency-Key). */
+export class ConflictApiException extends ApiException {
+  constructor(code: string, message: string) {
+    super(HttpStatus.CONFLICT, code, message);
+  }
+}
+
+/** 400: ongeldige aanvraag die geen DTO-validatiefout is (bijvoorbeeld een kapotte cursor of header). */
+export class BadRequestApiException extends ApiException {
+  constructor(code: string, message: string) {
+    super(HttpStatus.BAD_REQUEST, code, message);
+  }
+}
+
+/** 422: inhoudelijk ongeldige invoer die de DTO-validatie niet kan zien (bijvoorbeeld een onbekend plan). */
+export class UnprocessableApiException extends ApiException {
+  constructor(code: string, message: string) {
+    super(HttpStatus.UNPROCESSABLE_ENTITY, code, message);
+  }
+}

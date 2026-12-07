@@ -88,3 +88,7 @@ const tenant = await db.lookupTenant({ slug }); // vóór login: alleen id, name
    mag geen verschil melden, `test:db` draaien.
 5. Migraties worden centraal en serieel aangemaakt: één persoon of agent tegelijk wijst nummers toe en maakt het
    migratiebestand aan. Anderen leveren alleen een ontwerp of SQL-concept.
+
+## Migraties P1.3
+
+`authorization` (permissions, role_permissions, standaardrechten per systeemrol, backfill), `subscriptions` (plannen, abonnementen, entitlements, provisioningfuncties) en `idempotency` (idempotency_keys). Elk met `down.sql`; `test:db` bevat de up/down/up-test.

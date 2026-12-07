@@ -7,6 +7,7 @@ import {
 } from '@livcoach/database';
 import { Redis } from 'ioredis';
 import { type AppConfig, loadConfig } from '../config/app-config.js';
+import { IdempotencyService } from './idempotency.js';
 import { OutboxWriter } from './outbox-writer.js';
 import { RateLimiter } from './rate-limiter.js';
 import { APP_CONFIG, APP_DATABASE, PLATFORM_DATABASE, REDIS } from './tokens.js';
@@ -52,8 +53,17 @@ class InfrastructureShutdown implements OnApplicationShutdown {
     },
     RateLimiter,
     OutboxWriter,
+    IdempotencyService,
     InfrastructureShutdown,
   ],
-  exports: [APP_CONFIG, APP_DATABASE, PLATFORM_DATABASE, REDIS, RateLimiter, OutboxWriter],
+  exports: [
+    APP_CONFIG,
+    APP_DATABASE,
+    PLATFORM_DATABASE,
+    REDIS,
+    RateLimiter,
+    OutboxWriter,
+    IdempotencyService,
+  ],
 })
 export class InfrastructureModule {}

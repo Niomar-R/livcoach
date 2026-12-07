@@ -25,8 +25,9 @@ export interface OutboxEventInput {
 export class OutboxWriter {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
-  async add(tx: TenantTransaction, event: OutboxEventInput): Promise<void> {
-    const payload = {
+  /** Bouwt de payload (met versleuteld geheim) zonder te schrijven; voor events die een database-functie schrijft. */
+  buildPayload(event: Pick<OutboxEventInput, 'payload' | 'secret'>): Record<string, unknown> {
+    return {
       ...event.payload,
       ...(event.secret
         ? {
@@ -38,8 +39,15 @@ export class OutboxWriter {
           }
         : {}),
     };
+  }
+
+  async add(tx: TenantTransaction, event: OutboxEventInput): Promise<void> {
     await tx.outboxEvent.create({
-      data: { tenantId: event.tenantId, eventType: event.eventType, payload },
+      data: {
+        tenantId: event.tenantId,
+        eventType: event.eventType,
+        payload: this.buildPayload(event) as object,
+      },
     });
   }
 }

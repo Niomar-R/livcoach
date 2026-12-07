@@ -255,11 +255,15 @@ describe('tenantisolatie (RLS) op tenants, tenant_settings en tenant_branding', 
          ORDER BY 1`,
       );
       // Bewust en minimaal (zie DATABASE_DESIGN.md §3.1). Nieuwe tabellen komen hier alleen bij na een bewuste keuze.
-      expect(rows.map((r) => r.relname)).toEqual([
+      expect(rows.map((r) => r.relname).sort()).toEqual([
         'audit_logs',
+        'idempotency_keys',
+        'module_entitlements',
         'platform_admin_sessions',
         'platform_admins',
         'security_events',
+        'subscription_plans',
+        'subscriptions',
         'tenant_branding',
         'tenant_settings',
         'tenants',

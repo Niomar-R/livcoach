@@ -3,13 +3,15 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { openSecret } from '@livcoach/domain';
+import { openSecret, totpCode, totpStep } from '@livcoach/domain';
 import { Redis } from 'ioredis';
 import pg from 'pg';
+import request from 'supertest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/setup.js';
+import { PlatformAuthService } from '../../src/modules/platform-identity/application/platform-auth.service.js';
 
 const dev = (role: string) => `postgresql://${role}:${role}_dev@127.0.0.1:5432/livcoach`;
 export const baseUrls = {
@@ -52,7 +54,10 @@ export interface TestEnv {
 }
 
 /** Eigen gemigreerde testdatabase + volledige Nest-applicatie op echte PostgreSQL en Redis. */
-export async function createTestEnv(overrides: Record<string, string> = {}): Promise<TestEnv> {
+export async function createTestEnv(
+  overrides: Record<string, string> = {},
+  extra: { controllers?: Type<unknown>[] } = {},
+): Promise<TestEnv> {
   const name = `livcoach_test_${randomBytes(6).toString('hex')}`;
   const admin = new pg.Client({ connectionString: baseUrls.migrate });
   await admin.connect();
@@ -84,7 +89,10 @@ export async function createTestEnv(overrides: Record<string, string> = {}): Pro
     host: process.env.REDIS_HOST ?? '127.0.0.1',
     port: Number(process.env.REDIS_PORT ?? 6379),
   });
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule],
+    controllers: extra.controllers ?? [],
+  }).compile();
   const app = moduleRef.createNestApplication();
   configureApp(app);
   await app.init();
@@ -132,4 +140,34 @@ export async function readOutboxSecrets(
   } finally {
     await c.end();
   }
+}
+
+/** Voert SQL uit als `livcoach_owner` (alleen voor het inspecteren van testresultaten; RLS geldt ook voor de eigenaar). */
+export async function queryOwner<T extends pg.QueryResultRow = pg.QueryResultRow>(
+  ownerUrl: string,
+  sql: string,
+  params: unknown[] = [],
+): Promise<T[]> {
+  const c = new pg.Client({ connectionString: ownerUrl });
+  await c.connect();
+  try {
+    return (await c.query<T>(sql, params)).rows;
+  } finally {
+    await c.end();
+  }
+}
+
+/** Maakt een platformbeheerder aan en logt in via de echte endpoints (met TOTP). Geeft het toegangstoken en de beheerder-id. */
+export async function platformAdminLogin(
+  app: INestApplication,
+  label = 'beheer',
+): Promise<{ token: string; adminId: string; email: string }> {
+  const email = `${label}-${randomBytes(3).toString('hex')}@example.com`;
+  const password = 'control plane passphrase 42';
+  const created = await app.get(PlatformAuthService).createAdmin({ email, password });
+  const res = await request(app.getHttpServer())
+    .post('/api/v1/platform/auth/login')
+    .send({ email, password, totp: totpCode(created.totpSecret, totpStep(Date.now())) })
+    .expect(200);
+  return { token: (res.body as { accessToken: string }).accessToken, adminId: created.id, email };
 }

@@ -424,3 +424,5 @@ Uit hoofdstuk 6 komt daarbij: chat en pushmeldingen en de Moneybird-integratie z
 6. **Export en verwijdering van gegevens** (`data_export_jobs`, `data_deletion_jobs`): geen fase in het fundament; voorstel P2 met uitbreiding per fase en uiterlijk volledig getest in P9.
 7. **Infrastructuurtests pas in P9:** zie de opmerking bij P9; een eerdere niet-productieomgeving is een voorstel.
 8. **Geen tijdsinschattingen:** dit document bevat er geen en verzint ze niet. Planning in tijd volgt uit een besluit van de opdrachtgever, buiten dit document.
+
+> Stand P1.3: autorisatieketen, entitlements, tenant- en platform-endpoints, Idempotency-Key en paginering gebouwd en getest (zie IDENTITY_ACCESS.md §13). Control Plane-UI, cookie/CSRF-modus en branding-API volgen later.

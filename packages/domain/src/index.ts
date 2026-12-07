@@ -12,3 +12,10 @@ export {
   verifyTotp,
 } from './totp.js';
 export { uuidv7 } from './uuid.js';
+export {
+  ENTITLEMENT_CHANGED_EVENT,
+  MODULE_KEYS,
+  entitlementCacheKey,
+  isModuleKey,
+  type ModuleKey,
+} from './modules.js';

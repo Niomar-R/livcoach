@@ -1,5 +1,6 @@
 import { createWorkerDatabase } from '@livcoach/database';
-import { parseSecretKey } from '@livcoach/domain';
+import { entitlementCacheKey, parseSecretKey } from '@livcoach/domain';
+import { Redis } from 'ioredis';
 import { Queue } from 'bullmq';
 import { getRedisConnection } from './config.js';
 import { createMailWorker } from './mail/mail-worker.js';
@@ -10,6 +11,16 @@ const connection = getRedisConnection();
 // Alleen voor de outbox-relay: rol livcoach_worker (D-128), zonder tabelgrants.
 const db = createWorkerDatabase();
 const mailQueue = new Queue<MailJobData>(MAIL_QUEUE, { connection });
+const cacheRedis = new Redis({
+  host: process.env.REDIS_HOST ?? '127.0.0.1',
+  port: Number(process.env.REDIS_PORT ?? 6379),
+  ...(process.env.REDIS_PASSWORD ? { password: process.env.REDIS_PASSWORD } : {}),
+});
+const entitlementCache = {
+  invalidate: async (tenantId: string): Promise<void> => {
+    await cacheRedis.del(entitlementCacheKey(tenantId));
+  },
+};
 const outboxKey = parseSecretKey(process.env.OUTBOX_SECRET_KEY, 'OUTBOX_SECRET_KEY');
 const baseUrl = process.env.PUBLIC_BASE_URL ?? 'http://localhost:3000';
 const mailWorker = createMailWorker(
@@ -30,7 +41,7 @@ const interval = setInterval(
   () => {
     if (relaying || shuttingDown) return;
     relaying = true;
-    relayOutbox(db, mailQueue)
+    relayOutbox(db, mailQueue, 50, entitlementCache)
       .catch((error: unknown) =>
         console.error(
           `[workers] outbox-relay mislukt: ${error instanceof Error ? error.message : 'onbekend'}`,
@@ -48,7 +59,12 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   console.log(`[workers] ${signal} ontvangen, afsluiten`);
   clearInterval(interval);
-  await Promise.allSettled([mailWorker.close(), mailQueue.close(), db.disconnect()]);
+  await Promise.allSettled([
+    mailWorker.close(),
+    mailQueue.close(),
+    db.disconnect(),
+    cacheRedis.quit(),
+  ]);
   process.exit(0);
 }
 

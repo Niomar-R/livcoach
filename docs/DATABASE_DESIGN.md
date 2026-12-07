@@ -309,3 +309,7 @@ Onveranderlijkheid wordt in de database afgedwongen: een trigger weigert `UPDATE
 - Partitionering van `audit_logs`, `security_events` en `notification_deliveries` zodra het volume daarom vraagt.
 - Versleuteling op kolomniveau voor de gevoeligste velden, bovenop versleuteling van de opslag; zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
 - Zichtbaarheid van klanten tussen trainers binnen één onderneming (D-113).
+
+## 14. Zoals gebouwd (P1.3)
+
+Migraties `20261207130000_authorization`, `20261207130100_subscriptions`, `20261207130200_idempotency`. Tabellen `permissions` en `role_permissions` (app alleen SELECT), `subscription_plans` (alleen platform; geen echte prijzen, D-108), `subscriptions`, `module_entitlements` (app: SELECT en UPDATE op `enabled_by_tenant`; platform: UPDATE op `enabled_by_plan`) en `idempotency_keys` (tenantscope via `tenant_isolation`, platformscope via `tenant_id IS NULL` en een partiële unieke index). Het aanmaken van een tenant gebeurt atomair via `SECURITY DEFINER`-functies (`provision_owner_invitation`, `emit_entitlement_changed`) met EXECUTE alleen voor `livcoach_platform`.

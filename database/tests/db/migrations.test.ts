@@ -63,10 +63,19 @@ describe('migraties: lege database, up, down, up', () => {
         'tenant_settings',
         'tenants',
         'users',
+        'role_permissions',
+        'subscriptions',
+        'module_entitlements',
+        'idempotency_keys',
       ]),
     );
     // Platformtabellen (zonder tenant_id) hebben geen RLS; alle andere tabellen wel, geforceerd.
-    const platformOnly = ['platform_admin_sessions', 'platform_admins'];
+    const platformOnly = [
+      'permissions',
+      'platform_admin_sessions',
+      'platform_admins',
+      'subscription_plans',
+    ];
     expect(
       first.tables
         .filter((t) => !platformOnly.includes(t.relname))

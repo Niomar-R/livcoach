@@ -30,6 +30,9 @@ export interface AppConfig {
     mfaIssuer: string;
   };
   argon2: { memoryKib: number; timeCost: number; parallelism: number };
+  /** Levensduren van caches en idempotentie-opslag (seconden). De database blijft leidend. */
+  cache: { permissionTtlSeconds: number; entitlementTtlSeconds: number };
+  idempotencyTtlSeconds: number;
   rateLimits: {
     loginAccount: RateLimitRule;
     loginIp: RateLimitRule;
@@ -118,6 +121,11 @@ export function loadConfig(env: Env = process.env): AppConfig {
       timeCost: int(env, 'ARGON2_TIME_COST', 1),
       parallelism: int(env, 'ARGON2_PARALLELISM', 1),
     },
+    cache: {
+      permissionTtlSeconds: int(env, 'PERMISSION_CACHE_TTL_SECONDS', 30),
+      entitlementTtlSeconds: int(env, 'ENTITLEMENT_CACHE_TTL_SECONDS', 60),
+    },
+    idempotencyTtlSeconds: int(env, 'IDEMPOTENCY_TTL_SECONDS', DAY),
     rateLimits: {
       loginAccount: rule(env, 'LOGIN_ACCOUNT', 10, 15 * MINUTE),
       loginIp: rule(env, 'LOGIN_IP', 60, 15 * MINUTE),

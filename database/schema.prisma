@@ -32,6 +32,11 @@ model Tenant {
   securityEvents SecurityEvent[]
   outboxEvents   OutboxEvent[]
 
+  rolePermissions    RolePermission[]
+  subscription       Subscription?
+  moduleEntitlements ModuleEntitlement[]
+  idempotencyKeys    IdempotencyKey[]
+
   @@map("tenants")
 }
 
@@ -144,6 +149,7 @@ model Role {
   tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   userRoles   UserRole[]
   invitations TenantInvitation[]
+  permissions RolePermission[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, key])
@@ -293,4 +299,116 @@ model OutboxEvent {
   @@unique([tenantId, id])
   @@index([processedAt, createdAt])
   @@map("outbox_events")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module Access Control (P1.3). `permissions`: soort platform (vaste lijst via migraties).
+// `role_permissions`: soort tenant, alleen gevuld via `create_system_roles` (D-072).
+// ---------------------------------------------------------------------------------------------
+model Permission {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  code      String   @unique
+  moduleKey String   @map("module_key")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  role       Role       @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module Subscriptions (P1.3). `subscription_plans`: soort platform. `subscriptions` en
+// `module_entitlements`: soort tenant; schrijven door het platform, de onderneming mag alleen
+// `enabled_by_tenant` wijzigen. Prijzen zijn niet vastgesteld (D-108): `price_cents` is optioneel.
+// ---------------------------------------------------------------------------------------------
+model SubscriptionPlan {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  name            String   @unique
+  priceCents      BigInt?  @map("price_cents")
+  currency        String   @default("EUR") @db.Char(3)
+  billingPeriod   String?  @map("billing_period")
+  includedModules String[] @map("included_modules")
+  limits          Json     @default("{}")
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  subscriptions Subscription[]
+
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  tenantId           String    @unique @map("tenant_id") @db.Uuid
+  planId             String    @map("plan_id") @db.Uuid
+  status             String    @default("active")
+  currentPeriodStart DateTime  @default(now()) @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd   DateTime? @map("current_period_end") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([planId])
+  @@map("subscriptions")
+}
+
+// Effectief = `enabled_by_plan` EN `enabled_by_tenant`. Een ontbrekende rij telt als uitgeschakeld.
+model ModuleEntitlement {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  moduleKey       String   @map("module_key")
+  enabledByPlan   Boolean  @default(false) @map("enabled_by_plan")
+  enabledByTenant Boolean  @default(true) @map("enabled_by_tenant")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, moduleKey])
+  @@map("module_entitlements")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Idempotency-Key (SAAS_ARCHITECTURE.md §4.9). Soort: gemengd; `tenant_id` NULL = platformscope.
+// ---------------------------------------------------------------------------------------------
+model IdempotencyKey {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String?  @map("tenant_id") @db.Uuid
+  endpoint    String
+  key         String
+  requestHash String   @map("request_hash")
+  actorType   String   @map("actor_type")
+  actorId     String   @map("actor_id") @db.Uuid
+  response    Json?
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, endpoint, key])
+  @@unique([tenantId, id])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
 }

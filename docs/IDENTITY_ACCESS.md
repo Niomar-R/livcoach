@@ -243,3 +243,21 @@ Via de interface van de module Audit (`AuditService`): `audit_logs` voor `auth.l
 ### 12.5 Mail
 
 Uitnodigings- en herstelmails gaan via de outbox: de mail-gegevens (ontvanger, token) staan versleuteld (AES-256-GCM, `OUTBOX_SECRET_KEY`) in `outbox_events.payload.secret` en worden bij het markeren als verwerkt uit de database verwijderd; in Redis staat alleen het versleutelde pakket. De relay in `services/workers` zet een BullMQ-job met het event-id als `jobId`, de mailworker opent het geheim en roept de `MailPort` aan (SMTP-adapter, D-110). Links gebruiken `PUBLIC_BASE_URL` (voorlopig `https://livcoach.knowtech.nl`, lokaal `http://localhost:3000`): `/invitations/<token>` en `/reset-password?token=<token>`.
+
+## 13. Zoals gebouwd (P1.3)
+
+### 13.1 Rechten en standaardtoewijzing
+
+Zeven rechten (tabel `permissions`, globaal, code `<module>.<resource>.<actie>`): `tenants.modules.manage`, `identity.invitations.read`, `identity.invitations.manage`, `identity.users.read`, `identity.roles.assign`, `identity.sessions.revoke`, `audit.logs.read`. Systeemrol `owner` krijgt alle zeven; `trainer` en `client` krijgen er geen (`create_system_roles` plus backfill voor bestaande tenants).
+
+### 13.2 Autorisatieketen
+
+Globale guards in volgorde: authenticatie, actortype (`@PlatformOnly`), module-entitlement (`@RequiresModule` of `@NoModule`), recht (`@RequiresPermission` of `@AuthenticatedOnly`). Een route zonder geldige verklaring wordt geweigerd (fail closed); een test loopt alle routes langs. Weigeringen op laag 3 en 4 komen in `security_events`. Rechten worden 30 s en entitlements 60 s in Redis gecachet; wijzigingen verwijderen de sleutel direct en via de outbox (`subscriptions.entitlement.changed`).
+
+### 13.3 Endpoints
+
+Tenant: uitnodigingen (lijst, aanmaken, opnieuw versturen, intrekken), gebruikers, rollen toewijzen, sessies intrekken, `GET /tenant/modules`, `PUT /tenant/modules/:key`, `GET /tenant/audit-logs`. Platform (`/api/v1/platform`): tenants (aanmaken atomair, lijst, detail, activeren, blokkeren, sluiten; blokkeren en sluiten trekken sessies in), abonnementsplannen, abonnement en entitlements per tenant, accounts blokkeren of wachtwoordreset, audit en security_events. Elke platformactie wordt vastgelegd.
+
+### 13.4 Idempotency-Key
+
+Aanmaken van tenants en uitnodigingen vereist `Idempotency-Key`. Claim en antwoord staan in dezelfde transactie; gelijktijdige verzoeken wachten op de unieke index en krijgen hetzelfde antwoord. Zelfde sleutel met andere inhoud geeft 409. Bewaartermijn 24 uur.

@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import type { AppDatabase } from '@livcoach/database';
+import type { AppDatabase, TenantTransaction } from '@livcoach/database';
 import { normalizeEmail, uuidv7 } from '@livcoach/domain';
 import { ApiException, NotFoundApiException } from '../../../common/api-exception.js';
 import type { AppConfig } from '../../../config/app-config.js';
@@ -36,6 +36,8 @@ export interface CreateInvitationInput {
   clientId?: string;
   /** `null` bij uitnodigen vanuit de Control Plane. */
   invitedBy?: string | null;
+  /** Extra velden voor de auditregel (bijvoorbeeld `resendOf`). */
+  metadata?: Record<string, unknown>;
 }
 
 /** Uitnodigen en accepteren (IDENTITY_ACCESS.md §6, D-068). Geen zelfregistratie. */
@@ -58,64 +60,101 @@ export class InvitationService {
    * Een eerdere openstaande uitnodiging voor hetzelfde adres wordt ingetrokken (opnieuw versturen).
    */
   async create(input: CreateInvitationInput): Promise<{ invitationId: string; expiresAt: Date }> {
+    return this.db.withTenant(input.tenantId, (tx) => this.createInTx(tx, input));
+  }
+
+  /** Zoals `create`, in een lopende tenanttransactie (bijvoorbeeld samen met een Idempotency-Key). */
+  async createInTx(
+    tx: TenantTransaction,
+    input: CreateInvitationInput,
+  ): Promise<{ invitationId: string; expiresAt: Date }> {
     const { tenantId } = input;
     const email = normalizeEmail(input.email);
     const secret = newSecret();
     const invitationId = uuidv7();
     const expiresAt = new Date(Date.now() + this.config.auth.invitationTtlSeconds * 1000);
 
-    await this.db.withTenant(tenantId, async (tx) => {
-      const tenant = await tx.tenant.findUnique({
-        where: { id: tenantId },
-        select: { name: true },
-      });
-      const role = await tx.role.findUnique({
-        where: { tenantId_key: { tenantId, key: input.roleKey } },
-        select: { id: true },
-      });
-      const existing = await tx.user.findUnique({
-        where: { tenantId_emailNormalized: { tenantId, emailNormalized: email } },
-        select: { id: true },
-      });
-      if (!tenant || !role) throw new NotFoundApiException();
-      if (existing) throw new AccountExistsException();
+    const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { name: true } });
+    const role = await tx.role.findUnique({
+      where: { tenantId_key: { tenantId, key: input.roleKey } },
+      select: { id: true },
+    });
+    const existing = await tx.user.findUnique({
+      where: { tenantId_emailNormalized: { tenantId, emailNormalized: email } },
+      select: { id: true },
+    });
+    if (!tenant || !role) throw new NotFoundApiException();
+    if (existing) throw new AccountExistsException();
 
-      await tx.tenantInvitation.updateMany({
-        where: { tenantId, emailNormalized: email, acceptedAt: null, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      await tx.tenantInvitation.create({
-        data: {
-          id: invitationId,
-          tenantId,
-          email: input.email.trim(),
-          emailNormalized: email,
-          roleId: role.id,
-          clientId: input.clientId ?? null,
-          tokenHash: hashSecret(secret),
-          invitedBy: input.invitedBy ?? null,
-          expiresAt,
-        },
-      });
-      await this.outbox.add(tx, {
+    await tx.tenantInvitation.updateMany({
+      where: { tenantId, emailNormalized: email, acceptedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await tx.tenantInvitation.create({
+      data: {
+        id: invitationId,
         tenantId,
-        eventType: 'identity.invitation.created',
-        payload: { template: 'invitation', invitationId },
-        secret: {
-          to: input.email.trim(),
-          token: secret,
-          tenantName: tenant.name,
-          expiresAt: expiresAt.toISOString(),
-        },
-      });
-      await this.audit.log(tx, tenantId, {
-        actor: input.invitedBy ? { type: 'user', id: input.invitedBy } : { type: 'system' },
-        action: 'user.invited',
-        target: { type: 'invitation', id: invitationId },
-        metadata: { roleKey: input.roleKey },
-      });
+        email: input.email.trim(),
+        emailNormalized: email,
+        roleId: role.id,
+        clientId: input.clientId ?? null,
+        tokenHash: hashSecret(secret),
+        invitedBy: input.invitedBy ?? null,
+        expiresAt,
+      },
+    });
+    await this.outbox.add(tx, {
+      tenantId,
+      eventType: 'identity.invitation.created',
+      payload: { template: 'invitation', invitationId },
+      secret: {
+        to: input.email.trim(),
+        token: secret,
+        tenantName: tenant.name,
+        expiresAt: expiresAt.toISOString(),
+      },
+    });
+    await this.audit.log(tx, tenantId, {
+      actor: input.invitedBy ? { type: 'user', id: input.invitedBy } : { type: 'system' },
+      action: 'user.invited',
+      target: { type: 'invitation', id: invitationId },
+      metadata: { roleKey: input.roleKey, ...(input.metadata ?? {}) },
     });
     return { invitationId, expiresAt };
+  }
+
+  /**
+   * Bereidt de uitnodiging van de eerste eigenaar voor (Control Plane): id, token-hash, vervaldatum
+   * en het versleutelde mail-event. De platformrol schrijft die via een database-functie in dezelfde
+   * transactie als het aanmaken van de onderneming (`PlatformDatabase.provisionOwnerInvitation`);
+   * het token zelf verlaat dit proces alleen in de versleutelde outbox-payload.
+   */
+  prepareOwnerInvitation(input: { tenantName: string; email: string }): {
+    invitationId: string;
+    email: string;
+    tokenHash: string;
+    expiresAt: Date;
+    eventPayload: Record<string, unknown>;
+  } {
+    const secret = newSecret();
+    const invitationId = uuidv7();
+    const expiresAt = new Date(Date.now() + this.config.auth.invitationTtlSeconds * 1000);
+    const email = input.email.trim();
+    return {
+      invitationId,
+      email,
+      tokenHash: hashSecret(secret),
+      expiresAt,
+      eventPayload: this.outbox.buildPayload({
+        payload: { template: 'invitation', invitationId },
+        secret: {
+          to: email,
+          token: secret,
+          tenantName: input.tenantName,
+          expiresAt: expiresAt.toISOString(),
+        },
+      }),
+    };
   }
 
   /** Opzoeken vóór het inloggen. Verlopen, ingetrokken, gebruikt of onbekend: allemaal 404, zonder info. */

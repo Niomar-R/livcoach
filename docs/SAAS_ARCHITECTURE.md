@@ -390,3 +390,7 @@ De modulaire monoliet is zo ingericht dat een module later kan worden afgesplits
 9. **Antivirusscan op uploads** en exacte levensduur van ondertekende URL's: te beslissen in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
 10. Object storage besloten: SeaweedFS (D-105). Open: Redis-persistentie; zie [DECISIONS.md](DECISIONS.md) en [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
 11. **Entitlement per onderneming versus uitschakeling door de trainer**: de combinatie is een voorstel (paragraaf 4.8).
+
+## Zoals gebouwd (P1.3)
+
+Paragrafen 4.8 (entitlement-controle per endpoint) en 4.9 (Idempotency-Key) zijn geïmplementeerd zoals beschreven in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13. Paginering (4.5): cursor-gebaseerd op uuidv7-id, parameters `limit` (standaard 25, maximaal 100) en `cursor` (base64url); antwoord `{ items, nextCursor }` (optioneel `total` bij `includeTotal=true`). Modules: `access-control`, `subscriptions`, `tenants`.

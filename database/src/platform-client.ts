@@ -20,7 +20,30 @@ export interface PlatformDatabase {
    * Alleen de platformrol mag dit: de functie schrijft voor een willekeurige tenant_id.
    */
   createSystemRoles(tenantId: string): Promise<void>;
+  /** Zoals `createSystemRoles`, maar binnen een lopende platformtransactie (aanmaken van een onderneming). */
+  createSystemRolesIn(tx: PlatformTransaction, tenantId: string): Promise<void>;
+  /**
+   * Nodigt de eerste eigenaar uit binnen een lopende platformtransactie: een uitnodiging voor de
+   * systeemrol `owner` plus het mail-event, via een SECURITY DEFINER-functie (de platformrol heeft
+   * geen grants op `tenant_invitations` en `outbox_events`). `eventPayload` bevat het al
+   * versleutelde geheim (zie `OutboxWriter.buildPayload`); het token zelf komt hier alleen als hash.
+   */
+  provisionOwnerInvitation(tx: PlatformTransaction, input: OwnerInvitationInput): Promise<void>;
+  /**
+   * Schrijft het outbox-event `subscriptions.entitlement.changed` voor een onderneming in de
+   * lopende platformtransactie (SECURITY DEFINER-functie).
+   */
+  emitEntitlementChanged(tx: PlatformTransaction, tenantId: string): Promise<void>;
   disconnect(): Promise<void>;
+}
+
+export interface OwnerInvitationInput {
+  tenantId: string;
+  invitationId: string;
+  email: string;
+  tokenHash: string;
+  expiresAt: Date;
+  eventPayload: Record<string, unknown>;
 }
 
 export function createPlatformDatabase(
@@ -33,6 +56,21 @@ export function createPlatformDatabase(
     async createSystemRoles(tenantId) {
       assertTenantId(tenantId);
       await prisma.$executeRaw`SELECT create_system_roles(${tenantId}::uuid)`;
+    },
+    async createSystemRolesIn(tx, tenantId) {
+      assertTenantId(tenantId);
+      await tx.$executeRaw`SELECT create_system_roles(${tenantId}::uuid)`;
+    },
+    async provisionOwnerInvitation(tx, input) {
+      assertTenantId(input.tenantId);
+      assertTenantId(input.invitationId);
+      await tx.$executeRaw`SELECT provision_owner_invitation(
+        ${input.tenantId}::uuid, ${input.invitationId}::uuid, ${input.email}, ${input.tokenHash},
+        ${input.expiresAt}::timestamptz, ${JSON.stringify(input.eventPayload)}::jsonb)`;
+    },
+    async emitEntitlementChanged(tx, tenantId) {
+      assertTenantId(tenantId);
+      await tx.$executeRaw`SELECT emit_entitlement_changed(${tenantId}::uuid)`;
     },
     disconnect: () => prisma.$disconnect(),
   };

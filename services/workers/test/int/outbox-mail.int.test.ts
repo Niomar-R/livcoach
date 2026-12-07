@@ -5,7 +5,13 @@ import {
   createWorkerDatabase,
 } from '@livcoach/database';
 import type { AppDatabase, PlatformDatabase, WorkerDatabase } from '@livcoach/database';
-import { parseSecretKey, sealSecret } from '@livcoach/domain';
+import {
+  ENTITLEMENT_CHANGED_EVENT,
+  entitlementCacheKey,
+  parseSecretKey,
+  sealSecret,
+} from '@livcoach/domain';
+import { Redis } from 'ioredis';
 import { Queue, QueueEvents, Worker } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getRedisConnection } from '../../src/config.js';
@@ -143,6 +149,42 @@ describe('outbox-relay -> BullMQ -> mailadapter', () => {
     await new Promise((r) => setTimeout(r, 1500));
     expect(sent.filter((m) => m.to === 'dubbel@example.com')).toHaveLength(1);
     expect(event.id).toBeTruthy();
+  });
+
+  it('subscriptions.entitlement.changed maakt alleen de cache van die onderneming ongeldig; bij een Redis-fout blijft het event staan', async () => {
+    const redis = new Redis({
+      host: process.env.REDIS_HOST ?? '127.0.0.1',
+      port: Number(process.env.REDIS_PORT ?? 6379),
+    });
+    const cache = {
+      invalidate: async (id: string) => void (await redis.del(entitlementCacheKey(id))),
+    };
+    const otherTenant = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+    try {
+      await redis.set(entitlementCacheKey(tenantId), '[]', 'EX', 60);
+      await redis.set(entitlementCacheKey(otherTenant), '[]', 'EX', 60);
+      const event = await app.withTenant(tenantId, (tx) =>
+        tx.outboxEvent.create({
+          data: { tenantId, eventType: ENTITLEMENT_CHANGED_EVENT, payload: { moduleKey: 'crm' } },
+        }),
+      );
+      // Een Redis-storing: het event blijft onverwerkt zodat de relay het opnieuw probeert.
+      const broken = { invalidate: async () => Promise.reject(new Error('redis weg')) };
+      await expect(relayOutbox(relay, queue, 50, broken)).rejects.toThrow('redis weg');
+      const pending = await app.withTenant(tenantId, (tx) =>
+        tx.outboxEvent.findUniqueOrThrow({ where: { tenantId_id: { tenantId, id: event.id } } }),
+      );
+      expect(pending.processedAt).toBeNull();
+      expect(await redis.exists(entitlementCacheKey(tenantId))).toBe(1);
+
+      expect(await relayOutbox(relay, queue, 50, cache)).toBe(1);
+      expect(await redis.exists(entitlementCacheKey(tenantId))).toBe(0);
+      expect(await redis.exists(entitlementCacheKey(otherTenant))).toBe(1);
+      expect(await relayOutbox(relay, queue, 50, cache)).toBe(0);
+    } finally {
+      await redis.del(entitlementCacheKey(tenantId), entitlementCacheKey(otherTenant));
+      redis.disconnect();
+    }
   });
 
   it('na verwerking staat het geheim niet meer in de database', async () => {
