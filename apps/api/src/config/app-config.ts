@@ -1,4 +1,8 @@
-import { parseSecretKey } from '@livcoach/domain';
+import {
+  SIGNED_DOWNLOAD_URL_TTL_SECONDS,
+  SIGNED_UPLOAD_URL_TTL_SECONDS,
+  parseSecretKey,
+} from '@livcoach/domain';
 
 export interface RateLimitRule {
   /** Maximaal aantal pogingen binnen het venster. */
@@ -37,6 +41,22 @@ export interface AppConfig {
     /** Toegestane browser-origins voor CORS met credentials en voor de Origin-controle. */
     allowedOrigins: OriginRule[];
   };
+  /** Privé-objectopslag (S3-API, D-105) en levensduren van ondertekende URL's (SECURITY_PRIVACY.md §4). */
+  storage: {
+    endpoint: string;
+    region: string;
+    accessKey: string;
+    secretKey: string;
+    bucket: string;
+    forcePathStyle: boolean;
+    /**
+     * Wat een client van de opslag-URL ziet: een voorvoegsel dat de oorsprong van `endpoint` vervangt,
+     * bijvoorbeeld `/storage` (same-origin proxy, D-129) of `https://files.example.nl`. Leeg: `endpoint`.
+     */
+    publicBase: string | undefined;
+    uploadUrlTtlSeconds: number;
+    downloadUrlTtlSeconds: number;
+  };
   argon2: { memoryKib: number; timeCost: number; parallelism: number };
   /** Levensduren van caches en idempotentie-opslag (seconden). De database blijft leidend. */
   cache: { permissionTtlSeconds: number; entitlementTtlSeconds: number };
@@ -51,6 +71,8 @@ export interface AppConfig {
     refreshIp: RateLimitRule;
     platformLoginAccount: RateLimitRule;
     platformLoginIp: RateLimitRule;
+    /** Publieke logolevering per IP. */
+    logoIp: RateLimitRule;
   };
 }
 
@@ -118,6 +140,12 @@ function secret(env: Env, name: string): Uint8Array {
   return new TextEncoder().encode(value);
 }
 
+function required(env: Env, name: string): string {
+  const value = env[name];
+  if (!value?.trim()) throw new Error(`${name} must be set`);
+  return value.trim();
+}
+
 function rule(env: Env, name: string, max: number, windowSeconds: number): RateLimitRule {
   return {
     max: int(env, `RATE_LIMIT_${name}_MAX`, max),
@@ -174,6 +202,22 @@ export function loadConfig(env: Env = process.env): AppConfig {
       csrfSecret: secret(env, 'CSRF_SECRET'),
       allowedOrigins: parseOrigins(env.API_CORS_ORIGINS),
     },
+    storage: {
+      endpoint: required(env, 'S3_ENDPOINT').replace(/\/$/u, ''),
+      region: env.S3_REGION?.trim() || 'us-east-1',
+      accessKey: required(env, 'S3_ACCESS_KEY'),
+      secretKey: required(env, 'S3_SECRET_KEY'),
+      bucket: required(env, 'S3_BUCKET'),
+      // SeaweedFS en de meeste self-hosted opslag vragen path-style adressering.
+      forcePathStyle: env.S3_FORCE_PATH_STYLE !== 'false',
+      publicBase: env.S3_PUBLIC_BASE?.trim().replace(/\/$/u, '') || undefined,
+      uploadUrlTtlSeconds: int(env, 'FILES_UPLOAD_URL_TTL_SECONDS', SIGNED_UPLOAD_URL_TTL_SECONDS),
+      downloadUrlTtlSeconds: int(
+        env,
+        'FILES_DOWNLOAD_URL_TTL_SECONDS',
+        SIGNED_DOWNLOAD_URL_TTL_SECONDS,
+      ),
+    },
     // OWASP Password Storage Cheat Sheet: Argon2id met minimaal 46 MiB, 1 iteratie, 1 lane.
     argon2: {
       memoryKib: int(env, 'ARGON2_MEMORY_KIB', 46_080),
@@ -195,6 +239,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
       refreshIp: rule(env, 'REFRESH_IP', 120, 15 * MINUTE),
       platformLoginAccount: rule(env, 'PLATFORM_LOGIN_ACCOUNT', 5, 15 * MINUTE),
       platformLoginIp: rule(env, 'PLATFORM_LOGIN_IP', 20, 15 * MINUTE),
+      logoIp: rule(env, 'LOGO_IP', 600, 15 * MINUTE),
     },
   };
 }

@@ -127,3 +127,11 @@ export class ColorContrastException extends ApiException {
     );
   }
 }
+
+/**
+ * Relatief pad van de publieke logolevering (D-129: de client voegt zijn eigen API-oorsprong toe). Het
+ * bestand-id zit in het pad: een vervangen logo geeft een nieuwe URL, dus een cache blijft correct.
+ */
+export function logoPath(tenantId: string, fileId: string | null | undefined): string | null {
+  return fileId ? `/api/v1/public/tenants/${tenantId}/logo/${fileId}` : null;
+}

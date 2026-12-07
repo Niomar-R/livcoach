@@ -91,6 +91,9 @@ export interface ModuleStatus {
 export interface TenantDetail extends TenantSummary {
   primaryColor: string | null;
   branding: Branding | null;
+  /** Relatief pad van het huidige logo, of `null` zonder logo. */
+  logoUrl: string | null;
+  logoFileId: string | null;
   planId: string | null;
   planName: string | null;
   subscriptionStatus: SubscriptionStatus | null;
@@ -215,4 +218,41 @@ export interface SecurityEventsQuery extends PageQuery {
   eventType?: string;
   from?: string;
   to?: string;
+}
+
+export type FileStatus = 'pending_upload' | 'scanning' | 'available' | 'rejected' | 'deleted';
+
+export interface LogoUploadInput {
+  filename: string;
+  contentType: 'image/png' | 'image/jpeg' | 'image/webp';
+  sizeBytes: number;
+}
+
+export interface UploadTarget {
+  url: string;
+  method: 'PUT';
+  /** Headers die exact zo mee moeten (ze zitten in de handtekening). */
+  headers: Record<string, string>;
+  expiresAt: string;
+}
+
+export interface UploadRegistered {
+  fileId: string;
+  upload: UploadTarget;
+}
+
+export interface FileStatusResult {
+  id: string;
+  status: FileStatus;
+  purpose: string;
+  mimeType: string;
+  sizeBytes: number;
+  originalName: string | null;
+  scanResult: string | null;
+  createdAt: string;
+}
+
+export interface LogoState {
+  fileId: string | null;
+  url: string | null;
 }

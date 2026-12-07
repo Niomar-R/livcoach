@@ -2,6 +2,7 @@ export {
   createAppDatabase,
   type AppDatabase,
   type InvitationLookupResult,
+  type TenantLogoLookupResult,
   type TenantLookupKey,
   type TenantLookupResult,
   type TenantTransaction,

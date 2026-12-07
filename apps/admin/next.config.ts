@@ -9,6 +9,10 @@ const apiInternalUrl = (process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4000')
   '',
 );
 
+// Objectopslag voor ondertekende uploads (alleen lokaal en in CI; in productie routeert de ingress
+// `/storage/` naar de opslag). De handtekening dekt de host, dus de proxy behoudt het pad exact.
+const storageInternalUrl = (process.env.S3_ENDPOINT ?? 'http://127.0.0.1:8333').replace(/\/$/u, '');
+
 const nextConfig: NextConfig = {
   // Zelfstandige uitvoer voor de Docker-image; root van de monorepo voor correcte tracing.
   output: 'standalone',
@@ -23,6 +27,12 @@ const nextConfig: NextConfig = {
         source: '/api/v1/platform/:path*',
         destination: `${apiInternalUrl}/api/v1/platform/:path*`,
       },
+      // Publieke logolevering (pre- en post-login), zie DESIGN_SYSTEM.md.
+      {
+        source: '/api/v1/public/:path*',
+        destination: `${apiInternalUrl}/api/v1/public/:path*`,
+      },
+      { source: '/storage/:path*', destination: `${storageInternalUrl}/:path*` },
     ];
   },
   async headers() {

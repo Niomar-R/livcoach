@@ -67,6 +67,8 @@ describe('migraties: lege database, up, down, up', () => {
         'subscriptions',
         'module_entitlements',
         'idempotency_keys',
+        'file_assets',
+        'file_access_grants',
       ]),
     );
     // Platformtabellen (zonder tenant_id) hebben geen RLS; alle andere tabellen wel, geforceerd.

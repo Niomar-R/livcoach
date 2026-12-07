@@ -142,6 +142,7 @@ De modulesleutels volgen de backendmodules: `crm`, `training`, `nutrition`, `pro
 - Technisch (P1.2, zie [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.1): `livcoach_platform` leest van `users` alleen id, onderneming, e-mailadres, status en tijdstempels, en mag alleen `status` wijzigen (account blokkeren); van `user_sessions` leest het geen tokenhashes en mag het alleen `revoked_at` en `revoked_reason` zetten; het kan `audit_logs` en `security_events` lezen en toevoegen. Een wachtwoordherstel in gang zetten gebeurt via de interface van Identity (uitnodiging en herstel schrijven in de outbox van de onderneming), niet met directe toegang tot tokentabellen; dat endpoint volgt met de Control Plane.
 - Wat een platformbeheerder wel kan: ondernemingen aanmaken, activeren en blokkeren; abonnement en modules instellen; de eerste eigenaar uitnodigen; accounts van een onderneming blokkeren of een wachtwoordherstel in gang zetten; technische status en auditgegevens inzien.
 - Wat niet kan: klantdossiers, schema's, metingen, foto's, berichten of facturen van een onderneming lezen.
+- *P2.1:* ook het logo loopt via `livcoach_platform`, met alleen een policy op bestanden met doel `tenant_logo` en geen enkele grant op `file_access_grants` (D-133). Een architectuurtest faalt als een platformroute `APP_DATABASE` gebruikt; drie oudere paden staan als bekende schuld benoemd ([SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §4.1).
 - Tijdelijke ondersteuningstoegang tot een dossier bestaat niet en wordt niet gebouwd (D-111). Ondersteuning op inhoud loopt via de onderneming zelf.
 - Elke handeling van een platformbeheerder komt in `audit_logs`.
 
@@ -248,7 +249,7 @@ Uitnodigings- en herstelmails gaan via de outbox: de mail-gegevens (ontvanger, t
 
 ### 13.1 Rechten en standaardtoewijzing
 
-Zeven rechten (tabel `permissions`, globaal, code `<module>.<resource>.<actie>`): `tenants.modules.manage`, `identity.invitations.read`, `identity.invitations.manage`, `identity.users.read`, `identity.roles.assign`, `identity.sessions.revoke`, `audit.logs.read`. Systeemrol `owner` krijgt alle zeven; `trainer` en `client` krijgen er geen (`create_system_roles` plus backfill voor bestaande tenants).
+Zeven rechten (tabel `permissions`, globaal, code `<module>.<resource>.<actie>`): `tenants.modules.manage`, `identity.invitations.read`, `identity.invitations.manage`, `identity.users.read`, `identity.roles.assign`, `identity.sessions.revoke`, `audit.logs.read`. Systeemrol `owner` krijgt alle zeven; `trainer` en `client` krijgen er geen (`create_system_roles` plus backfill voor bestaande tenants). *P2.1:* vier rechten erbij (`files.files.upload`, `files.files.read`, `files.files.read_all`, `files.grants.manage`), met dezelfde standaardtoewijzing: elf rechten in totaal.
 
 ### 13.2 Autorisatieketen
 

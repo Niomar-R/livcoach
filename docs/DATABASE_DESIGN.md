@@ -307,9 +307,21 @@ Onveranderlijkheid wordt in de database afgedwongen: een trigger weigert `UPDATE
 
 - Tabellen voor de facturatie van het platform aan ondernemingen (hangt af van D-108).
 - Partitionering van `audit_logs`, `security_events` en `notification_deliveries` zodra het volume daarom vraagt.
-- Versleuteling op kolomniveau voor de gevoeligste velden, bovenop versleuteling van de opslag; zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
+- Versleuteling op kolomniveau: niet in de MVP (D-131), opnieuw toetsen bij de DPIA.
 - Zichtbaarheid van klanten tussen trainers binnen één onderneming (D-113).
 
 ## 14. Zoals gebouwd (P1.3)
 
 Migraties `20261207130000_authorization`, `20261207130100_subscriptions`, `20261207130200_idempotency`. Tabellen `permissions` en `role_permissions` (app alleen SELECT), `subscription_plans` (alleen platform; geen echte prijzen, D-108), `subscriptions`, `module_entitlements` (app: SELECT en UPDATE op `enabled_by_tenant`; platform: UPDATE op `enabled_by_plan`) en `idempotency_keys` (tenantscope via `tenant_isolation`, platformscope via `tenant_id IS NULL` en een partiële unieke index). Het aanmaken van een tenant gebeurt atomair via `SECURITY DEFINER`-functies (`provision_owner_invitation`, `emit_entitlement_changed`) met EXECUTE alleen voor `livcoach_platform`.
+
+## 15. Zoals gebouwd (P2.1)
+
+Migraties `20261207140000_files`, `20261207140100_files_permissions`, `20261207140200_tenant_logo`; elk met `down.sql`.
+
+**`file_assets`**: `id`, `tenant_id`, `purpose` (`tenant_logo`, `document`), `status`, `storage_key` (uniek), `mime_type`, `size_bytes`, `original_name`, `checksum_sha256`, `scan_result`, `scanned_at`, `uploaded_by` (samengestelde FK naar `users`), `created_at`, `updated_at`, `deleted_at`. CHECKs: `available` vereist `scan_result = 'clean'`, checksum en `scanned_at`; `rejected` vereist een reden. `file_assets_guard` (trigger) bewaakt onveranderlijke velden en de statusmachine. **`file_access_grants`**: `file_id`, `user_id` of `role_id` (precies een), `expires_at`, `granted_by`; samengestelde FK's naar `file_assets`, `users` en `roles`, uniek per bestand en ontvanger.
+
+**RLS en grants (D-128).** Beide tabellen: `ENABLE` en `FORCE ROW LEVEL SECURITY`, policy `tenant_isolation` op `tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid`. `livcoach_app`: `file_assets` SELECT, INSERT, UPDATE; `file_access_grants` SELECT, INSERT, DELETE. `livcoach_worker` en `livcoach_readonly` hebben **geen enkele grant** op beide tabellen. `livcoach_platform` heeft **geen enkele grant op `file_access_grants`** en op `file_assets` alleen het tenantlogo (D-061, D-133): `SELECT` en kolomgebonden `INSERT` (alleen de kolommen voor het registreren) en `UPDATE` (alleen `status`, `deleted_at`, `updated_at`), met policies `platform_logo_select`, `platform_logo_insert` (ook `status = 'pending_upload'`) en `platform_logo_update`, allemaal beperkt tot `purpose = 'tenant_logo'` in USING en WITH CHECK. Geen DELETE. De Control Plane zet een logo dus uitsluitend via de platformdatabase; de API-code gebruikt voor het platformpad nooit `livcoach_app` met een willekeurige tenantcontext. Outbox-events voor het logo (scan aanvragen, object opruimen) schrijft de smalle `SECURITY DEFINER`-functie `emit_logo_file_event(tenant, bestand, type)`, alleen voor die twee eventtypen en alleen voor een bestaand logobestand van die onderneming; `livcoach_platform` heeft zelf niets op `outbox_events`. De databasetests bewijzen dat de platformrol geen ander doel kan zien, aanmaken of wijzigen en geen verlening kan lezen.
+
+**Rechten.** Vier rechten in `permissions` (migratie `..140100`); `create_system_roles` kent ze aan `owner` toe en een backfill doet hetzelfde voor bestaande ondernemingen. Met nu elf rechten.
+
+**Logo.** `tenant_branding.logo_file_id` (nullable) met samengestelde FK `(tenant_id, logo_file_id)` naar `file_assets` en trigger `tenant_branding_logo_guard` (alleen een beschikbaar `tenant_logo` van dezelfde onderneming). Voor de levering vóór aanmelding: de `SECURITY DEFINER`-functies `lookup_tenant_by_slug`, `lookup_tenant_by_login_code` en `lookup_invitation_by_token_hash` geven nu ook `logo_file_id`, en `lookup_tenant_logo(tenant_id, file_id)` geeft de gegevens van uitsluitend het huidige beschikbare logo. De eigenaarrol valt zelf ook onder FORCE RLS; daarom is er een policy `logo_definer_select` voor de functie-eigenaar die alleen logo's van het type `tenant_logo` toont.

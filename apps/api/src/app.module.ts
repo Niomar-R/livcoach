@@ -3,6 +3,7 @@ import { HealthController } from './health/health.controller.js';
 import { InfrastructureModule } from './infrastructure/infrastructure.module.js';
 import { AccessControlModule } from './modules/access-control/access-control.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
+import { FilesModule } from './modules/files/files.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
 import { PlatformIdentityModule } from './modules/platform-identity/platform-identity.module.js';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module.js';
@@ -21,6 +22,7 @@ import { TenantsModule } from './modules/tenants/tenants.module.js';
     PlatformIdentityModule,
     AccessControlModule,
     TenantsModule,
+    FilesModule,
   ],
   controllers: [HealthController],
 })

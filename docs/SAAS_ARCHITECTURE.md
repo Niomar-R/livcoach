@@ -325,9 +325,9 @@ Chat en pushmeldingen vallen na de kern-MVP (zie [ROADMAP.md](ROADMAP.md)). De a
 - Alle gevoelige bestanden zijn privé. De database bevat metadata en verwijzingen (`file_assets`, `file_access_grants`), nooit openbare bestandslocaties.
 - Toegang loopt altijd via de API: de applicatie controleert tenant, rol en eigendom (en `file_access_grants` waar van toepassing) en geeft dan een kortlevende ondertekende URL uit. De levensduur is kort (voorstel: seconden tot enkele minuten; definitief in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md)).
 - Objectsleutels bevatten de tenant als prefix (voorstel: `tenants/{tenantId}/...`) en zijn niet raadbaar. De bucket is niet publiek bereikbaar; storage is alleen bereikbaar via geautoriseerde services (netwerkregels in [INFRASTRUCTURE.md](INFRASTRUCTURE.md)).
-- Uploads: voorstel is een door de API uitgegeven ondertekende upload met beperkingen op grootte en type, gevolgd door een bevestiging; de status van een bestand is pas "beschikbaar" na bevestiging.
+- Uploads: een door de API uitgegeven ondertekende upload met vastgelegd type en grootte, gevolgd door een bevestiging; een bestand is pas "beschikbaar" na de controle door de worker (zie hieronder, P2.1).
 - Versiebeheer en backups van objecten volgen [INFRASTRUCTURE.md](INFRASTRUCTURE.md). Het verwijderen van bestanden bij gegevensverwijdering loopt via `data_deletion_jobs`.
-- Of bestanden op virussen worden gescand is niet vastgesteld (zie Open punten).
+- Elk bestand wordt met ClamAV gescand voordat het beschikbaar komt (D-132).
 
 ## 8. Observability
 
@@ -387,7 +387,7 @@ De modulaire monoliet is zo ingericht dat een module later kan worden afgesplits
 6. **Foutformaat, paginering, statuscodes en veldnaamconventie** (paragraaf 4): voorstellen, nog niet vastgesteld.
 7. **Ondersteuningsbeleid voor oudere appversies** en het mechanisme voor verplichte updates.
 8. **Rol van `packages/domain`** en de keuze voor schema's per module in PostgreSQL (paragraaf 1.2 en 10.1).
-9. **Antivirusscan op uploads** en exacte levensduur van ondertekende URL's: te beslissen in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
+9. Antivirusscan besloten: ClamAV (D-132). Levensduur van ondertekende URL's vastgesteld in P2.1: upload 300 s, download 60 s ([SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §4.1).
 10. Object storage besloten: SeaweedFS (D-105). Open: Redis-persistentie; zie [DECISIONS.md](DECISIONS.md) en [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
 11. **Entitlement per onderneming versus uitschakeling door de trainer**: de combinatie is een voorstel (paragraaf 4.8).
 
@@ -402,3 +402,15 @@ Paragrafen 4.8 (entitlement-controle per endpoint) en 4.9 (Idempotency-Key) zijn
 **API-client.** `packages/api-client` bevat de typed `PlatformClient` (cookiemodus, CSRF-header, verversen bij 401 met één vlucht en een Web Lock, foutafhandeling) en `API_OPERATIONS`; een integratietest controleert dat elke operatie in de OpenAPI-specificatie (`/api/v1/docs-json`) staat. De typen zijn handmatig onderhouden; genereren uit de specificatie is een mogelijke verbetering zodra het aantal operaties groeit. De apps (Swift/Kotlin) gebruiken de specificatie zelf (D-080).
 
 **Dev-seed.** `pnpm --filter @livcoach/api dev:seed` maakt lokaal een platformbeheerder, een ontwikkelplan en een voorbeeldonderneming met placeholderwaarden aan en weigert een niet-lokale database.
+
+## Zoals gebouwd (P2.1): Files
+
+**Module `files`** (kernmodule, geen entitlement). Eigenaar van `file_assets` en `file_access_grants`; andere modules verwijzen met een identifier en roepen de service aan, ze raken de tabellen niet aan. De poort `OBJECT_STORAGE` (API) en `StoragePort` en `VirusScannerPort` (workers) houden S3 en ClamAV achter een adapter (regel 8).
+
+**Endpoints** (`/api/v1`): `POST /files/uploads`, `POST /files/:id/complete`, `GET /files/:id` (status), `POST /files/:id/download-url`, `GET|POST /files/:id/grants`, `DELETE /files/:id/grants/:grantId`. Platform: `POST /platform/tenants/:tenantId/logo/uploads`, `POST .../logo/uploads/:fileId/complete`, `GET .../logo/uploads/:fileId`, `PUT /platform/tenants/:tenantId/logo`, `DELETE /platform/tenants/:tenantId/logo`. Publiek: `GET /public/tenants/:tenantId/logo/:fileId`. Rechten: `files.files.upload`, `files.files.read`, `files.files.read_all`, `files.grants.manage` (owner standaard; trainer geen).
+
+**Levenscyclus.** `pending_upload` naar `scanning` naar `available` of `rejected`, en `deleted`. De databasetrigger `file_assets_guard` maakt eigenaar, doel, sleutel, type en grootte onveranderlijk en laat alleen deze overgangen toe.
+
+**Events** (outbox, [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13.2): `files.file.scan_requested` (API naar de worker; relay zet er een BullMQ-job `file-scan` van met `jobId` gelijk aan het event-id), `files.file.available`, `files.file.rejected` en `files.file.deleted` (naar de queue `file-purge`, die het object verwijdert). De worker doet tenantwerk via `AppDatabase.withTenant` met de onderneming uit het event; de relay-rol `livcoach_worker` blijft zonder tabelgrants.
+
+**Logo-koppeling.** Tenants kent Files niet. `tenant_branding.logo_file_id` verwijst met een samengestelde sleutel `(tenant_id, logo_file_id)` naar `file_assets`; een trigger weigert alles behalve een beschikbaar logobestand van dezelfde onderneming. De Control Plane-route (`LogoService`) werkt uitsluitend met de platformdatabase (bestand: smalle policy op `tenant_logo`; koppeling: `BrandingService`) en gebruikt `APP_DATABASE` nooit; `TenantBrandingService` leest de eigen branding in de tenantcontext. Foutmelding `422 invalid_logo`.

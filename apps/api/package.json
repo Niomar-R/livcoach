@@ -19,6 +19,8 @@
     "platform-admin:create": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/create-platform-admin.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1185.0",
+    "@aws-sdk/s3-request-presigner": "3.1185.0",
     "@livcoach/database": "workspace:*",
     "@livcoach/design-system": "workspace:*",
     "@livcoach/domain": "workspace:*",
@@ -36,11 +38,13 @@
   },
   "devDependencies": {
     "@livcoach/api-client": "workspace:*",
+    "@livcoach/workers": "workspace:*",
     "@nestjs/testing": "12.6.3",
     "@swc/core": "1.16.30",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
+    "bullmq": "6.7.13",
     "pg": "8.23.1",
     "supertest": "7.3.2",
     "tsx": "4.23.15",

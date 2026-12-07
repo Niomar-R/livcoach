@@ -83,7 +83,26 @@ services:
       retries: 12
       start_period: 10s
 
+  # Virusscan op uploads (D-132): clamd luistert op TCP 3310 en wordt alleen door de workers
+  # gebruikt (INSTREAM). Lokaal alleen op 127.0.0.1. Het officiële image bestaat alleen voor amd64
+  # (op Apple Silicon draait het onder emulatie). De eerste start downloadt de virushandtekeningen
+  # (freshclam) en clamd luistert pas daarna: de healthcheck wordt pas dan gezond (minuten).
+  clamav:
+    image: clamav/clamav:1.5
+    platform: linux/amd64
+    ports:
+      - '127.0.0.1:${CLAMAV_PORT:-3310}:3310'
+    volumes:
+      - clamav_data:/var/lib/clamav
+    healthcheck:
+      test: ['CMD-SHELL', 'clamdcheck.sh']
+      interval: 10s
+      timeout: 10s
+      retries: 60
+      start_period: 60s
+
 volumes:
   postgres_data:
   redis_data:
   objectstorage_data:
+  clamav_data:

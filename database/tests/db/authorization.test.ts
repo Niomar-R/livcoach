@@ -11,8 +11,12 @@ import {
   type ScratchDatabase,
 } from './helpers.js';
 
-const P1_PERMISSIONS = [
+const PERMISSIONS_CURRENT = [
   'audit.logs.read',
+  'files.files.read',
+  'files.files.read_all',
+  'files.files.upload',
+  'files.grants.manage',
   'identity.invitations.manage',
   'identity.invitations.read',
   'identity.roles.assign',
@@ -87,9 +91,9 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
   });
 
   describe('permissions en role_permissions', () => {
-    it('de lijst van P1 staat in de migratie, in de vorm module.onderwerp.actie', async () => {
+    it('de lijst (P1 en Files) staat in de migraties, in de vorm module.onderwerp.actie', async () => {
       const { rows } = await raw.query('SELECT code, module_key FROM permissions ORDER BY code');
-      expect(rows.map((r) => r.code)).toEqual(P1_PERMISSIONS);
+      expect(rows.map((r) => r.code)).toEqual(PERMISSIONS_CURRENT);
       for (const r of rows) expect(r.code.split('.')[0]).toBe(r.module_key);
     });
 
@@ -114,14 +118,14 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
           }),
         );
         expect(new Set(rows.map((r) => r.role.key))).toEqual(new Set(['owner']));
-        expect(rows.map((r) => r.permission.code).sort()).toEqual(P1_PERMISSIONS);
+        expect(rows.map((r) => r.permission.code).sort()).toEqual(PERMISSIONS_CURRENT);
       }
     });
 
     it('createSystemRoles is idempotent en geeft geen dubbele koppelingen', async () => {
       await platform.createSystemRoles(a);
       const n = await app.withTenant(a, (tx) => tx.rolePermission.count());
-      expect(n).toBe(P1_PERMISSIONS.length);
+      expect(n).toBe(PERMISSIONS_CURRENT.length);
     });
 
     it('de applicatierol leest alleen eigen koppelingen en kan niets schrijven of verwijderen', async () => {
@@ -170,8 +174,8 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
       const db = await createScratchDatabase(false);
       try {
         runMigrateDeploy(db.urls.migrate);
-        const reverted = await migrateDown(db.urls.migrate, 3);
-        expect(reverted).toHaveLength(3);
+        const reverted = await migrateDown(db.urls.migrate, 6);
+        expect(reverted).toHaveLength(6);
         const o = new pg.Client({ connectionString: db.urls.migrate });
         await o.connect();
         try {
@@ -183,7 +187,7 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
           const appDb = createAppDatabase(db.urls.app);
           try {
             expect(await appDb.withTenant(tenant, (tx) => tx.rolePermission.count())).toBe(
-              P1_PERMISSIONS.length,
+              PERMISSIONS_CURRENT.length,
             );
           } finally {
             await appDb.disconnect();

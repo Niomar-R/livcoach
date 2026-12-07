@@ -66,9 +66,20 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      clamav:
+        image: clamav/clamav:1.5
+        ports:
+          - 3310:3310
     env:
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: 6379
+      S3_ENDPOINT: http://127.0.0.1:8333
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: livcoach_dev
+      S3_SECRET_KEY: livcoach_dev_secret
+      S3_BUCKET: livcoach-dev
+      CLAMAV_HOST: 127.0.0.1
+      CLAMAV_PORT: 3310
       DATABASE_URL_MIGRATE: postgresql://livcoach_owner:livcoach_owner_dev@127.0.0.1:5432/livcoach
       DATABASE_URL_APP: postgresql://livcoach_app:livcoach_app_dev@127.0.0.1:5432/livcoach
       DATABASE_URL_PLATFORM: postgresql://livcoach_platform:livcoach_platform_dev@127.0.0.1:5432/livcoach
@@ -86,6 +97,30 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Dezelfde rollen als lokaal (bij docker compose wordt dit script automatisch uitgevoerd).
+      # SeaweedFS (S3) heeft opstartargumenten nodig, die een services-container niet kent.
+      - name: Objectopslag starten (SeaweedFS)
+        run: |
+          docker run -d --name objectstorage --network host \
+            -e AWS_ACCESS_KEY_ID=livcoach_dev -e AWS_SECRET_ACCESS_KEY=livcoach_dev_secret \
+            chrislusf/seaweedfs:4.56 server -s3 -dir=/data
+          for i in $(seq 1 30); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/)" != "000" ] && exit 0
+            sleep 2
+          done
+          docker logs objectstorage
+          exit 1
+
+      # clamd luistert pas na het downloaden van de virushandtekeningen (freshclam); tot die tijd geen
+      # PONG. De scanner valt nooit open: zonder clamd komt geen bestand beschikbaar.
+      - name: Wachten op ClamAV
+        run: |
+          for i in $(seq 1 120); do
+            [ "$(printf 'PING\n' | timeout 2 nc 127.0.0.1 3310 2>/dev/null)" = "PONG" ] && exit 0
+            sleep 5
+          done
+          echo "ClamAV werd niet gereed" >&2
+          exit 1
+
       - name: Databaserollen aanmaken
         run: >-
           psql "postgresql://livcoach:livcoach_dev@127.0.0.1:5432/livcoach"
@@ -130,8 +165,9 @@ jobs:
           POOLER_ADMIN_URL: postgresql://livcoach:livcoach_dev@127.0.0.1:6432/pgbouncer
         run: pnpm test:int
 
-  # Rooktest van de Control Plane (Playwright, echte API, PostgreSQL en Redis): inloggen met TOTP,
-  # plan en onderneming aanmaken, blokkeren, logboek, uitloggen en een verlopen sessie.
+  # Rooktest van de Control Plane (Playwright, echte API, workers, PostgreSQL, Redis, SeaweedFS en ClamAV):
+  # inloggen met TOTP, plan en onderneming aanmaken, logo uploaden (incl. EICAR-weigering), blokkeren,
+  # logboek, uitloggen en een verlopen sessie.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -158,8 +194,19 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      clamav:
+        image: clamav/clamav:1.5
+        ports:
+          - 3310:3310
     env:
       DATABASE_URL_MIGRATE: postgresql://livcoach_owner:livcoach_owner_dev@127.0.0.1:5432/livcoach
+      S3_ENDPOINT: http://127.0.0.1:8333
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: livcoach_dev
+      S3_SECRET_KEY: livcoach_dev_secret
+      S3_BUCKET: livcoach-dev
+      CLAMAV_HOST: 127.0.0.1
+      CLAMAV_PORT: 3310
     steps:
       - uses: actions/checkout@v4
 
@@ -172,6 +219,30 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # SeaweedFS (S3) heeft opstartargumenten nodig, die een services-container niet kent.
+      - name: Objectopslag starten (SeaweedFS)
+        run: |
+          docker run -d --name objectstorage --network host \
+            -e AWS_ACCESS_KEY_ID=livcoach_dev -e AWS_SECRET_ACCESS_KEY=livcoach_dev_secret \
+            chrislusf/seaweedfs:4.56 server -s3 -dir=/data
+          for i in $(seq 1 30); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/)" != "000" ] && exit 0
+            sleep 2
+          done
+          docker logs objectstorage
+          exit 1
+
+      # clamd luistert pas na het downloaden van de virushandtekeningen (freshclam); tot die tijd geen
+      # PONG. De scanner valt nooit open: zonder clamd komt geen bestand beschikbaar.
+      - name: Wachten op ClamAV
+        run: |
+          for i in $(seq 1 120); do
+            [ "$(printf 'PING\n' | timeout 2 nc 127.0.0.1 3310 2>/dev/null)" = "PONG" ] && exit 0
+            sleep 5
+          done
+          echo "ClamAV werd niet gereed" >&2
+          exit 1
+
       - name: Databaserollen aanmaken
         run: >-
           psql "postgresql://livcoach:livcoach_dev@127.0.0.1:5432/livcoach"
@@ -180,7 +251,7 @@ jobs:
       - name: Migraties uitvoeren (als livcoach_owner)
         run: pnpm --filter @livcoach/database migrate:deploy
 
-      - name: Bouwen (API en Control Plane)
+      - name: Bouwen (API, workers en Control Plane)
         run: pnpm build
 
       - name: Playwright-browser installeren

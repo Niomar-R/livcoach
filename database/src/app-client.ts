@@ -10,6 +10,16 @@ export interface TenantLookupResult {
   name: string;
   status: 'pending' | 'active' | 'suspended' | 'closed';
   primaryColor: string | null;
+  /** Huidig, beschikbaar logobestand (`file_assets.id`); `null` als er geen is. */
+  logoFileId: string | null;
+}
+
+/** Gegevens om het logo uit de privé-opslag te lezen (`lookup_tenant_logo`). */
+export interface TenantLogoLookupResult {
+  storageKey: string;
+  mimeType: string;
+  sizeBytes: number;
+  checksum: string | null;
 }
 
 export type TenantLookupKey = { slug: string } | { loginCode: string };
@@ -21,6 +31,7 @@ export interface InvitationLookupResult {
   tenantName: string;
   tenantStatus: TenantLookupResult['status'];
   primaryColor: string | null;
+  logoFileId: string | null;
   email: string;
   roleKey: string;
   expiresAt: Date;
@@ -63,6 +74,12 @@ export interface AppDatabase {
    * geaccepteerde uitnodiging.
    */
   lookupInvitation(tokenHash: string): Promise<InvitationLookupResult | null>;
+  /**
+   * Opzoeken van het logo van een onderneming voor levering (vóór en na het inloggen) via de
+   * SECURITY DEFINER-functie `lookup_tenant_logo`: alleen als `fileId` het huidige, beschikbare logo
+   * van die onderneming is. Geeft nooit een ander bestand terug.
+   */
+  lookupTenantLogo(tenantId: string, fileId: string): Promise<TenantLogoLookupResult | null>;
   disconnect(): Promise<void>;
 }
 
@@ -72,6 +89,7 @@ interface InvitationRow {
   tenant_name: string;
   tenant_status: TenantLookupResult['status'];
   primary_color: string | null;
+  logo_file_id: string | null;
   email: string;
   role_key: string;
   expires_at: Date;
@@ -82,6 +100,14 @@ interface LookupRow {
   name: string;
   status: TenantLookupResult['status'];
   primary_color: string | null;
+  logo_file_id: string | null;
+}
+
+interface LogoRow {
+  storage_key: string;
+  mime_type: string;
+  size_bytes: number;
+  checksum: string | null;
 }
 
 function requireUrl(url: string | undefined, name: string): string {
@@ -116,7 +142,13 @@ export function createAppDatabase(
             >`SELECT * FROM lookup_tenant_by_login_code(${key.loginCode})`;
       const row = rows[0];
       return row
-        ? { id: row.id, name: row.name, status: row.status, primaryColor: row.primary_color }
+        ? {
+            id: row.id,
+            name: row.name,
+            status: row.status,
+            primaryColor: row.primary_color,
+            logoFileId: row.logo_file_id,
+          }
         : null;
     },
 
@@ -132,9 +164,27 @@ export function createAppDatabase(
             tenantName: r.tenant_name,
             tenantStatus: r.tenant_status,
             primaryColor: r.primary_color,
+            logoFileId: r.logo_file_id,
             email: r.email,
             roleKey: r.role_key,
             expiresAt: r.expires_at,
+          }
+        : null;
+    },
+
+    async lookupTenantLogo(tenantId, fileId) {
+      assertTenantId(tenantId);
+      assertTenantId(fileId);
+      const rows = await prisma.$queryRaw<
+        LogoRow[]
+      >`SELECT * FROM lookup_tenant_logo(${tenantId}::uuid, ${fileId}::uuid)`;
+      const r = rows[0];
+      return r
+        ? {
+            storageKey: r.storage_key,
+            mimeType: r.mime_type,
+            sizeBytes: r.size_bytes,
+            checksum: r.checksum,
           }
         : null;
     },

@@ -37,6 +37,9 @@ model Tenant {
   moduleEntitlements ModuleEntitlement[]
   idempotencyKeys    IdempotencyKey[]
 
+  fileAssets       FileAsset[]
+  fileAccessGrants FileAccessGrant[]
+
   @@map("tenants")
 }
 
@@ -56,7 +59,8 @@ model TenantSetting {
   @@map("tenant_settings")
 }
 
-// Soort: tenant. Eén rij per onderneming. `logo_file_id` heeft bewust geen FK: Files komt in P2 (D-116).
+// Soort: tenant. Eén rij per onderneming. `logo_file_id` verwijst naar `file_assets` (composite FK op
+// tenant_id + id, P2.1); een trigger eist dat het een beschikbaar logobestand van dezelfde onderneming is.
 model TenantBranding {
   id           String   @id @default(uuid(7)) @db.Uuid
   tenantId     String   @unique @map("tenant_id") @db.Uuid
@@ -65,7 +69,8 @@ model TenantBranding {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  logoFile FileAsset? @relation("TenantLogo", fields: [tenantId, logoFileId], references: [tenantId, id], onDelete: Restrict)
 
   @@unique([tenantId, id])
   @@map("tenant_branding")
@@ -131,6 +136,7 @@ model User {
   roles       UserRole[]
   sessions    UserSession[]
   resetTokens PasswordResetToken[]
+  fileGrants  FileAccessGrant[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, emailNormalized])
@@ -150,6 +156,7 @@ model Role {
   userRoles   UserRole[]
   invitations TenantInvitation[]
   permissions RolePermission[]
+  fileGrants  FileAccessGrant[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, key])
@@ -411,4 +418,63 @@ model IdempotencyKey {
   @@unique([tenantId, id])
   @@index([expiresAt])
   @@map("idempotency_keys")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module Files (P2.1). Soort: tenant. Bestandsmetadata; de inhoud staat in de privé-objectopslag.
+// Statussen, toegestane typen en grootte: packages/domain/src/files.ts. Nooit fysiek verwijderen
+// door de applicatie (geen DELETE-grant): `deleted` plus `purged_at` zodra het object weg is.
+// ---------------------------------------------------------------------------------------------
+model FileAsset {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  purpose        String
+  ownerModule    String    @map("owner_module")
+  ownerRef       String?   @map("owner_ref") @db.Uuid
+  storageKey     String    @unique @map("storage_key")
+  mimeType       String    @map("mime_type")
+  sizeBytes      Int       @map("size_bytes")
+  checksum       String?
+  status         String    @default("pending_upload")
+  scanResult     String?   @map("scan_result")
+  scanDetail     String?   @map("scan_detail")
+  scannedAt      DateTime? @map("scanned_at") @db.Timestamptz(6)
+  originalName   String?   @map("original_name")
+  uploadedByType String    @map("uploaded_by_type")
+  uploadedBy     String    @map("uploaded_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  purgedAt       DateTime? @map("purged_at") @db.Timestamptz(6)
+
+  tenant Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  grants FileAccessGrant[]
+  logoOf TenantBranding[]  @relation("TenantLogo")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@index([tenantId, ownerModule, ownerRef])
+  @@map("file_assets")
+}
+
+// Wie een bestand mag zien, naast de uploader en de rechten van de module (SECURITY_PRIVACY.md §4).
+// Precies één van `user_id` en `role_id`.
+model FileAccessGrant {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  fileId    String    @map("file_id") @db.Uuid
+  userId    String?   @map("user_id") @db.Uuid
+  roleId    String?   @map("role_id") @db.Uuid
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdBy String    @map("created_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  file   FileAsset @relation(fields: [tenantId, fileId], references: [tenantId, id], onDelete: Restrict)
+  user   User?     @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+  role   Role?     @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, fileId])
+  @@map("file_access_grants")
 }

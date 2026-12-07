@@ -7,7 +7,7 @@ import { OutboxWriter } from '../../../infrastructure/outbox-writer.js';
 import { RateLimiter } from '../../../infrastructure/rate-limiter.js';
 import { APP_CONFIG, APP_DATABASE } from '../../../infrastructure/tokens.js';
 import { AuditService } from '../../audit/public/audit.service.js';
-import { type BrandingDto, brandingForDisplay } from '../../../common/branding.js';
+import { type BrandingDto, brandingForDisplay, logoPath } from '../../../common/branding.js';
 import { PasswordHasher } from '../infrastructure/password-hasher.js';
 import { PasswordPolicy } from '../infrastructure/password-policy.js';
 import { hashSecret, newSecret, TokenService } from '../infrastructure/tokens.js';
@@ -21,6 +21,7 @@ export interface InvitationPreview {
   primaryColor: string | null;
   /** Afgeleide tokens (D-126); `null` = platformthema. */
   branding: BrandingDto | null;
+  logoUrl: string | null;
   email: string;
   expiresAt: Date;
 }
@@ -177,6 +178,7 @@ export class InvitationService {
       tenantName: invitation.tenantName,
       primaryColor: invitation.primaryColor,
       branding: brandingForDisplay(invitation.primaryColor),
+      logoUrl: logoPath(invitation.tenantId, invitation.logoFileId),
       email: invitation.email,
       expiresAt: invitation.expiresAt,
     };

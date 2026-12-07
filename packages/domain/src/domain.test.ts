@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   base32Decode,
   base32Encode,
+  buildStorageKey,
+  detectMimeType,
+  FILE_PURPOSE_POLICIES,
+  imageDimensions,
+  imageSizeAllowed,
   generateTotpSecret,
   normalizeEmail,
   openSecret,
@@ -75,5 +80,63 @@ describe('TOTP (RFC 6238, SHA-1, testvectoren)', () => {
     expect(verifyTotp(secret, totpCode(secret, step - 2), now)).toBeNull();
     expect(verifyTotp(secret, '12345', now)).toBeNull();
     expect(verifyTotp(secret, 'abcdef', now)).toBeNull();
+  });
+});
+
+function png(width: number, height: number): Uint8Array {
+  const b = new Uint8Array(33);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(b.buffer).setUint32(16, width);
+  new DataView(b.buffer).setUint32(20, height);
+  return b;
+}
+
+describe('bestandstypen (magic bytes)', () => {
+  it('herkent PNG, JPEG, WebP en PDF aan de inhoud', () => {
+    expect(detectMimeType(png(1, 1))).toBe('image/png');
+    expect(detectMimeType(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
+    const webp = new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 ');
+    expect(detectMimeType(webp)).toBe('image/webp');
+    expect(detectMimeType(new TextEncoder().encode('%PDF-1.7'))).toBe('application/pdf');
+  });
+
+  it('kent geen SVG, scripts of leeg: dat is altijd null', () => {
+    expect(
+      detectMimeType(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')),
+    ).toBeNull();
+    expect(detectMimeType(new TextEncoder().encode('MZ\x90\0'))).toBeNull();
+    expect(detectMimeType(new Uint8Array())).toBeNull();
+  });
+});
+
+describe('afmetingen en logo-eisen', () => {
+  const limits = FILE_PURPOSE_POLICIES.tenant_logo.image;
+
+  it('leest de afmetingen uit de PNG-kop en weigert een afgekapte kop', () => {
+    expect(imageDimensions(png(512, 128), 'image/png')).toEqual({ width: 512, height: 128 });
+    expect(imageDimensions(png(512, 128).slice(0, 20), 'image/png')).toBeNull();
+  });
+
+  it('past de grenzen van het logo toe: langste zijde 256-4096, kortste minstens 16', () => {
+    if (!limits) throw new Error('logo heeft afmetingseisen');
+    expect(imageSizeAllowed({ width: 512, height: 128 }, limits)).toBe(true);
+    expect(imageSizeAllowed({ width: 255, height: 255 }, limits)).toBe(false);
+    expect(imageSizeAllowed({ width: 4097, height: 100 }, limits)).toBe(false);
+    expect(imageSizeAllowed({ width: 512, height: 15 }, limits)).toBe(false);
+  });
+
+  it('logo laat geen SVG toe', () => {
+    expect(FILE_PURPOSE_POLICIES.tenant_logo.allowedMimeTypes).not.toContain('image/svg+xml');
+  });
+});
+
+describe('buildStorageKey', () => {
+  it('begint met de onderneming, bevat geen invoer en is niet te raden', () => {
+    const t = '019a0000-0000-7000-8000-000000000001';
+    const f = '019a0000-0000-7000-8000-000000000002';
+    const a = buildStorageKey(t, f);
+    expect(a.startsWith(`tenants/${t}/files/${f}-`)).toBe(true);
+    expect(a).not.toBe(buildStorageKey(t, f));
+    expect(a).toMatch(/^tenants\/[0-9a-f-]+\/files\/[0-9a-f-]+-[A-Za-z0-9_-]{32}$/u);
   });
 });

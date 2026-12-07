@@ -369,6 +369,7 @@ describe('audit, identity en outbox op databaseniveau', () => {
         'email',
         'expiresAt',
         'invitationId',
+        'logoFileId',
         'primaryColor',
         'roleKey',
         'tenantId',

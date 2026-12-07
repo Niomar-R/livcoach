@@ -46,6 +46,8 @@ describe('catalogus: tenantisolatie aanwezig', () => {
         'subscriptions',
         'module_entitlements',
         'idempotency_keys',
+        'file_assets',
+        'file_access_grants',
       ]),
     );
   });

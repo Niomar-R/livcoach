@@ -6,7 +6,10 @@ import type {
   CreatePlanInput,
   CreateTenantInput,
   Dashboard,
+  FileStatusResult,
   ListTenantsQuery,
+  LogoState,
+  LogoUploadInput,
   LoginResult,
   ModuleKey,
   Page,
@@ -24,6 +27,8 @@ import type {
   TenantListItem,
   TenantStatusResult,
   UpdatePlanInput,
+  UploadRegistered,
+  UploadTarget,
 } from './types.js';
 
 interface CookieSource {
@@ -289,6 +294,55 @@ export class PlatformClient {
     return this.request('PUT', `/api/v1/platform/tenants/${enc(tenantId)}/branding`, {
       body: { primaryColor },
     });
+  }
+
+  // --- logo ----------------------------------------------------------------------------------
+
+  registerLogoUpload(tenantId: string, input: LogoUploadInput): Promise<UploadRegistered> {
+    return this.request('POST', `/api/v1/platform/tenants/${enc(tenantId)}/logo/uploads`, {
+      body: input,
+    });
+  }
+
+  /** Meldt de upload als voltooid; de controle (virus, type, afmetingen) loopt asynchroon. */
+  completeLogoUpload(tenantId: string, fileId: string): Promise<FileStatusResult> {
+    return this.request(
+      'POST',
+      `/api/v1/platform/tenants/${enc(tenantId)}/logo/uploads/${enc(fileId)}/complete`,
+      { body: {} },
+    );
+  }
+
+  getLogoUploadStatus(tenantId: string, fileId: string): Promise<FileStatusResult> {
+    return this.request(
+      'GET',
+      `/api/v1/platform/tenants/${enc(tenantId)}/logo/uploads/${enc(fileId)}`,
+    );
+  }
+
+  setLogo(tenantId: string, fileId: string): Promise<LogoState> {
+    return this.request('PUT', `/api/v1/platform/tenants/${enc(tenantId)}/logo`, {
+      body: { fileId },
+    });
+  }
+
+  removeLogo(tenantId: string): Promise<void> {
+    return this.request('DELETE', `/api/v1/platform/tenants/${enc(tenantId)}/logo`);
+  }
+
+  /**
+   * Stuurt de bytes rechtstreeks naar de ondertekende opslag-URL. Bewust zonder cookies en zonder
+   * de API-transportlaag: de URL is zelf de autorisatie.
+   */
+  async putToTarget(target: UploadTarget, body: Blob): Promise<void> {
+    const res = await this.doFetch(target.url, {
+      method: target.method,
+      headers: target.headers,
+      body,
+      credentials: 'omit',
+    });
+    if (!res.ok)
+      throw new ApiError(res.status, 'upload_failed', 'Uploaden naar de opslag mislukt.');
   }
 
   // --- abonnementen --------------------------------------------------------------------------

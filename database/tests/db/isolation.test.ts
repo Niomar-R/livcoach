@@ -198,10 +198,17 @@ describe('tenantisolatie (RLS) op tenants, tenant_settings en tenant_branding', 
         name: 'Tenant alpha',
         status: 'active',
         primaryColor: '#112233',
+        logoFileId: null,
       };
       expect(bySlug).toEqual(expected);
       expect(byCode).toEqual(expected);
-      expect(Object.keys(bySlug ?? {}).sort()).toEqual(['id', 'name', 'primaryColor', 'status']);
+      expect(Object.keys(bySlug ?? {}).sort()).toEqual([
+        'id',
+        'logoFileId',
+        'name',
+        'primaryColor',
+        'status',
+      ]);
     });
 
     it('geeft ook de status van een geblokkeerde onderneming; onbekend geeft null', async () => {
@@ -210,9 +217,15 @@ describe('tenantisolatie (RLS) op tenants, tenant_settings en tenant_branding', 
       expect(await app.lookupTenant({ loginCode: '' })).toBeNull();
     });
 
-    it('de ruwe functie levert exact vier kolommen', async () => {
+    it('de ruwe functie levert exact vijf kolommen', async () => {
       const r = await raw.query('SELECT * FROM lookup_tenant_by_slug($1)', [a.slug]);
-      expect(r.fields.map((f) => f.name)).toEqual(['id', 'name', 'status', 'primary_color']);
+      expect(r.fields.map((f) => f.name)).toEqual([
+        'id',
+        'name',
+        'status',
+        'primary_color',
+        'logo_file_id',
+      ]);
     });
 
     it('functies zijn SECURITY DEFINER met vaste search_path en alleen voor livcoach_app uitvoerbaar', async () => {
@@ -257,6 +270,7 @@ describe('tenantisolatie (RLS) op tenants, tenant_settings en tenant_branding', 
       // Bewust en minimaal (zie DATABASE_DESIGN.md §3.1). Nieuwe tabellen komen hier alleen bij na een bewuste keuze.
       expect(rows.map((r) => r.relname).sort()).toEqual([
         'audit_logs',
+        'file_assets', // alleen het tenantlogo (policy en kolomgrants, D-133); zie files.test.ts
         'idempotency_keys',
         'module_entitlements',
         'platform_admin_sessions',

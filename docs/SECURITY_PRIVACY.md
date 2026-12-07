@@ -59,6 +59,24 @@ Geldt voor voortgangsfoto's, documenten, bijlagen, factuur-PDF's en exports.
 - Opslag is versleuteld. Versiebeheer op objecten beschermt tegen overschrijven en per ongeluk verwijderen.
 - De opslag is alleen bereikbaar vanuit de API en de workers; zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
 
+### 4.1 Zoals gebouwd (P2.1)
+
+**Levensduur van ondertekende URL's.** Upload 300 seconden (`FILES_UPLOAD_URL_TTL_SECONDS`), download 60 seconden (`FILES_DOWNLOAD_URL_TTL_SECONDS`). Een download-URL wordt per verzoek uitgegeven, nooit bewaard en niet gelogd; bij verlopen vraagt de client een nieuwe aan (en de autorisatie wordt dan opnieuw gecontroleerd).
+
+**Upload.** `POST /files/uploads` registreert het bestand (status `pending_upload`) en geeft een ondertekende PUT terug. Het type en de exacte lengte zitten in de handtekening (SigV4, `content-type` en `content-length`): een ander type of een andere grootte wordt door de opslag geweigerd. Daarna meldt de client `POST /files/:id/complete`; de API controleert met een kopverzoek dat het object bestaat en dezelfde grootte heeft, zet het bestand op `scanning` en schrijft in dezelfde transactie het outbox-event `files.file.scan_requested`.
+
+**Controle door de worker.** De worker leest het object als stroom en: (1) bepaalt het werkelijke type uit de eerste bytes (magic bytes; PNG, JPEG, WebP, PDF) en vergelijkt dat met het geregistreerde type; (2) controleert de grootte; (3) streamt het bestand naar ClamAV (INSTREAM, D-132); (4) controleert bij een logo de afmetingen. Pas als alles klopt wordt het bestand `available` (scanresultaat `clean`, checksum SHA-256, tijdstip). Een databasecheck dwingt af dat `available` alleen kan met `clean`, checksum en scantijdstip. Anders wordt het `rejected` met een reden (`infected`, `type_mismatch`, `size_mismatch`, `object_missing`, `dimensions_invalid`) en wordt het object verwijderd (quarantaine door verwijdering); de reden is zichtbaar voor degene die het bestand mag zien, de naam van het virus niet.
+
+**De scanner valt nooit open.** Is ClamAV onbereikbaar, geeft het een onbekend antwoord of een fout, dan is dat geen uitkomst: de job faalt en BullMQ herhaalt hem (backoff 5 s tot 300 s, maximaal 288 pogingen, ruim 24 uur). Het bestand blijft `scanning`, dus niet te downloaden en niet als logo te gebruiken. Er is geen pad waarin een bestand zonder scan beschikbaar wordt.
+
+**Download.** `POST /files/:id/download-url` geeft een ondertekende GET met `Content-Disposition: attachment` en het geregistreerde type in de handtekening. De autorisatie is per bestand: een bestand van een andere onderneming, een niet-bestaand bestand en een bestand dat de gebruiker niet mag zien geven dezelfde `404`. Voor het doel `document` geldt: `files.files.read_all`, of `files.files.read` en (uploader of een geldige, niet verlopen verlening in `file_access_grants` aan de gebruiker of een van zijn rollen). Verlenen en intrekken vereist `files.grants.manage`. Elke uitgifte en elke verlening of intrekking komt in het auditlog, een geweigerde toegang in de `security_events`.
+
+**Logo (D-116, D-133).** Het platform zet het logo via de platformdatabase met een smalle policy op doel `tenant_logo` ([DATABASE_DESIGN.md](DATABASE_DESIGN.md) §15); een architectuurtest (`platform-boundary.int.test.ts`) bewaakt dat geen platformroute (transitief) de applicatiedatabase gebruikt, met drie benoemde uitzonderingen van vóór P2.1 (zie hieronder). Publiek leesbaar bedoeld, maar nooit als publieke bucket: levering via de API (zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) §11). Alleen PNG, JPEG en WebP; SVG bewust niet (een vectorbestand kan scripts bevatten en saneren is een eigen aanvalsoppervlak).
+
+**Bekende schuld (D-061).** Drie platformpaden van vóór P2.1 gebruiken nog `livcoach_app` met een tenantcontext: `EntitlementService` (cache-invalidatie bij abonnementswijziging), `PasswordResetService` (wachtwoordreset van een tenantaccount) en `InvitationService` (uitnodiging van de eerste eigenaar). Ze staan als `KNOWN_DEBT` in de architectuurtest, zodat nieuwe paden falen; ze horen met een smalle policy of `SECURITY DEFINER`-functie naar de platformrol te verhuizen.
+
+**Bekende beperkingen, bewust nog niet gebouwd.** (a) Een bestand dat na de maximale herhaaltermijn nog `scanning` is, wordt niet automatisch opgeruimd. (b) Uploads die nooit worden voltooid (`pending_upload`) en ongekoppelde, vervangen logo's worden nog niet door een opruimjob verwijderd. (c) Geen idempotentiesleutel op `POST /files/uploads`. (d) Het lokale object storage heeft geen versiebeheer en geen versleuteling aan; dat is een infrastructuureis voor productie ([INFRASTRUCTURE.md](INFRASTRUCTURE.md) §8). Met versiebeheer blijft een geweigerd object als eerdere versie bestaan: daar hoort een lifecycleregel bij. (e) `clamd` moet `StreamMaxLength` hebben van minstens de maximale bestandsgrootte (100 MiB). (f) Metadata in foto's wordt pas bij de voortgangsfoto's (P5) verwijderd.
+
 ## 5. Beveiligingsmaatregelen in de applicatie
 
 | Onderwerp | Maatregel |
@@ -160,7 +178,7 @@ Verder:
 ## 12. Open punten
 
 - Bewaartermijnen per soort gegeven (D-112).
-- Versleuteling op veldniveau voor de gevoeligste gegevens, bovenop versleutelde opslag: afweging tussen bescherming en doorzoekbaarheid, te maken in P2.
+- Versleuteling op veldniveau: niet in de MVP (D-131); opnieuw toetsen bij de DPIA vóór productie.
 - Behandeling van berichten bij een verwijderverzoek (P8).
 - Minderjarige klanten.
 - Concrete e-mail- en pushleveranciers en waar zij gegevens verwerken. E-mail gaat via Vimexx over SMTP (D-110); verwerkersovereenkomst, SPF, DKIM en DMARC vóór productie. Pushleveranciers zijn nog open.

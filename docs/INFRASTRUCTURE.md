@@ -75,7 +75,8 @@ Voorkeur: Cilium als netwerklaag, met afdwingbare NetworkPolicies (bron §5.3). 
 | Ingress | web, admin, api | HTTP op de servicepoort |
 | web, admin | api | Alleen de API |
 | api | PostgreSQL (via pooler), Redis, objectopslag | Ja |
-| workers | PostgreSQL (via pooler), Redis, objectopslag | Ja |
+| workers | PostgreSQL (via pooler), Redis, objectopslag, ClamAV (TCP 3310) | Ja |
+| ClamAV | Alleen workers mogen erheen; geen ingress, geen uitgaand verkeer behalve de virusdatabase (freshclam) | Ja |
 | Monitoring | Alle workloads | Alleen de metrics-poort, alleen lezen |
 | Alles | PostgreSQL, Redis, objectopslag | Nee, behalve hierboven |
 | Buiten het cluster | PostgreSQL, Redis, objectopslag | Nooit |
@@ -153,6 +154,12 @@ Besloten (D-105): **SeaweedFS**. Het is de enige lichte kandidaat met versiebehe
 Bronnen: [Garage S3-compatibiliteit](https://garagehq.deuxfleurs.fr/documentation/reference-manual/s3-compatibility/), [SeaweedFS S3 API](https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API), [SeaweedFS-pakket en licentie](https://pkg.go.dev/github.com/seaweedfs/seaweedfs), [MinIO-tijdlijn](https://ttlab.hopto.org/blog/2026-07-17-minio-archived-garage-seaweedfs-ceph-rgw?lang=en).
 
 De applicatie praat uitsluitend via de S3-API en een eigen adapter met de opslag. Wisselen van product raakt daardoor alleen configuratie en de migratie van de bestanden.
+
+### 8.1 Zoals gebouwd (P2.1): ClamAV en lokale opslag
+
+- **ClamAV (D-132)** draait als eigen dienst (`clamav/clamav:1.5`; lokaal in `docker-compose.yml` op `127.0.0.1:3310`, alleen amd64, dus onder emulatie op Apple Silicon). De eerste start downloadt de virusdatabase en clamd luistert pas daarna (minuten): de healthcheck (`clamdcheck.sh`) wordt dan pas gezond. In CI wacht een stap op `PONG` voor de tests starten. Alleen de workers gebruiken de dienst (INSTREAM); `StreamMaxLength` moet minstens 100 MiB zijn. De scanner valt nooit open ([SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §4.1).
+- **Lokale opslag**: SeaweedFS zonder versiebeheer en zonder versleuteling (SSE) aan. Beide zijn eisen voor productie (tabel hierboven) en nog niet ingesteld of getest; bij versiebeheer hoort een lifecycleregel die oude versies van geweigerde objecten opruimt.
+- **Browser naar opslag**: de ondertekende URL bevat de host. Achter een proxy of ingress (`S3_PUBLIC_BASE`, absolute basis) moet de opslag de publieke host zien via `X-Forwarded-Host`, en de proxy haalt het pad-voorvoegsel (bijvoorbeeld `/storage`) weg; de API ondertekent voor de publieke oorsprong. Lokaal doet de Next-rewrite van de adminapp dat. Aan de ingress in productie is niets gewijzigd (geen deploymentwijzigingen in deze slice).
 
 ## 9. Geheimen (D-078)
 
@@ -259,7 +266,7 @@ Productiegegevens gaan nooit naar een andere omgeving.
 ## 14. CI
 
 - GitHub Actions op GitHub-hosted runners (D-076): lint, typecheck, tests en build bij elke pull request en bij elke push naar `main`.
-- De isolatietests draaien vanaf P1 in CI tegen een PostgreSQL-servicecontainer, direct én achter PgBouncer (6.1). De Control Plane heeft een Playwright-rooktest in een eigen job (`e2e`): inloggen met TOTP, plan en onderneming aanmaken, blokkeren, logboek, uitloggen en een verlopen sessie, tegen de echte API, PostgreSQL en Redis.
+- De isolatietests draaien vanaf P1 in CI tegen een PostgreSQL-servicecontainer, direct én achter PgBouncer (6.1). De databasejob en de e2e-job draaien ook met ClamAV (servicecontainer, met een wachtstap op `PONG`) en SeaweedFS (`docker run`, omdat een servicecontainer geen opstartargumenten kent). De Control Plane heeft een Playwright-rooktest in een eigen job (`e2e`, nu met de workers en een logo-upload inclusief EICAR-weigering): inloggen met TOTP, plan en onderneming aanmaken, blokkeren, logboek, uitloggen en een verlopen sessie, tegen de echte API, PostgreSQL en Redis.
 - Een self-hosted runner in het cluster, zoals bij de andere projecten, vraagt een wijziging in de deploymentrepository en volgt pas op verzoek.
 
 ## 15. Verplichte tests

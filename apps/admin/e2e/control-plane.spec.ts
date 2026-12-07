@@ -1,9 +1,45 @@
 import { randomBytes } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { totpCode, totpStep } from '@livcoach/domain';
 
 // Next.js heeft zelf een onzichtbare route-announcer met role=alert; die telt niet mee.
 const alerts = (page: Page) => page.locator('[role="alert"]:not(#__next-route-announcer__)');
+
+/** Minimale geldige PNG-structuur met de gevraagde afmetingen (effen vlak, door een browser te decoderen). */
+function testPng(width: number, height: number): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf: Buffer): number => {
+    let c = 0xffffffff;
+    for (const byte of buf) c = (crcTable[(c ^ byte) & 0xff] as number) ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const out = Buffer.alloc(8 + data.length + 4);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.alloc((1 + width * 3) * height))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const EICAR = 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 
 const suffix = randomBytes(3).toString('hex');
 const planName = `E2E plan ${suffix}`;
@@ -87,8 +123,33 @@ test('Control Plane: inloggen, plan en onderneming aanmaken, blokkeren, logboek,
   await expect(page.getByText(/Onderneming aangemaakt/u)).toBeVisible();
   await page.getByRole('link', { name: 'Naar de onderneming' }).click();
 
-  // Detail: blokkeren met bevestiging.
+  // Detail: logo uploaden (ondertekende URL via de same-origin opslagproxy, daarna scan door ClamAV).
   await expect(page.getByRole('heading', { name: tenantName, level: 1 })).toBeVisible();
+  await expect(page.getByText('Geen logo ingesteld.')).toBeVisible();
+  await page.getByLabel('Logo uploaden').setInputFiles({
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: testPng(512, 128),
+  });
+  await expect(page.getByRole('status').filter({ hasText: 'Logo opgeslagen' })).toBeVisible({
+    timeout: 45_000,
+  });
+  const logo = page.getByRole('img', { name: `Logo van ${tenantName}` });
+  await expect(logo).toBeVisible();
+  // Het logo komt via de publieke API-levering en is echt geladen (geen kapotte afbeelding).
+  await expect
+    .poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+    .toBe(512);
+  // Een EICAR-bestand met een PNG-naam en -type wordt geweigerd en nooit het logo.
+  await page.getByLabel('Logo vervangen').setInputFiles({
+    name: 'virus.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(EICAR, 'latin1'),
+  });
+  await expect(alerts(page)).toContainText(/geweigerd|komt niet overeen/u, { timeout: 45_000 });
+  await expect(logo).toBeVisible();
+
+  // Detail: blokkeren met bevestiging.
   await expect(page.getByText('Actief').first()).toBeVisible();
   await page.getByRole('button', { name: 'Blokkeren', exact: true }).click();
   const dialog = page.getByRole('dialog');

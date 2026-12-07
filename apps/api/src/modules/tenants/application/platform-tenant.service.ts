@@ -11,6 +11,7 @@ import {
 import {
   type BrandingDto,
   brandingForDisplay,
+  logoPath,
   requireValidBranding,
 } from '../../../common/branding.js';
 import { type Page, type PageQueryDto, paginate } from '../../../common/pagination.js';
@@ -51,6 +52,9 @@ export interface TenantDetail extends TenantSummary {
   primaryColor: string | null;
   /** Afgeleide tokens van de huidige kleur; `null` als er geen (geldige) kleur is. */
   branding: BrandingDto | null;
+  /** Relatief pad van het gekoppelde logo, of `null`. */
+  logoUrl: string | null;
+  logoFileId: string | null;
   planId: string | null;
   planName: string | null;
   subscriptionStatus: string | null;
@@ -254,7 +258,7 @@ export class PlatformTenantService {
       const tenant = await tx.tenant.findUnique({
         where: { id: tenantId },
         include: {
-          branding: { select: { primaryColor: true } },
+          branding: { select: { primaryColor: true, logoFileId: true } },
           subscription: {
             select: { planId: true, status: true, plan: { select: { name: true } } },
           },
@@ -270,6 +274,8 @@ export class PlatformTenantService {
         ...summary(tenant),
         primaryColor: tenant.branding?.primaryColor ?? null,
         branding: brandingForDisplay(tenant.branding?.primaryColor),
+        logoFileId: tenant.branding?.logoFileId ?? null,
+        logoUrl: logoPath(tenant.id, tenant.branding?.logoFileId),
         planId: tenant.subscription?.planId ?? null,
         planName: tenant.subscription?.plan.name ?? null,
         subscriptionStatus: tenant.subscription?.status ?? null,

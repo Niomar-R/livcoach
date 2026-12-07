@@ -1,8 +1,12 @@
-import { createWorkerDatabase } from '@livcoach/database';
+import { createAppDatabase, createWorkerDatabase } from '@livcoach/database';
 import { entitlementCacheKey, parseSecretKey } from '@livcoach/domain';
 import { Redis } from 'ioredis';
 import { Queue } from 'bullmq';
 import { getRedisConnection } from './config.js';
+import { ClamAvScanner, loadClamAvConfig } from './files/clamav.adapter.js';
+import { FILE_PURGE_QUEUE, FILE_SCAN_QUEUE, type FileJobData } from './files/file-processors.js';
+import { createFilePurgeWorker, createFileScanWorker } from './files/file-workers.js';
+import { S3ObjectStorage, loadS3Config } from './files/s3.adapter.js';
 import { createMailWorker } from './mail/mail-worker.js';
 import { SmtpMailAdapter, loadSmtpConfig } from './mail/smtp.adapter.js';
 import { MAIL_QUEUE, relayOutbox, type MailJobData } from './outbox/outbox-relay.js';
@@ -11,6 +15,25 @@ const connection = getRedisConnection();
 // Alleen voor de outbox-relay: rol livcoach_worker (D-128), zonder tabelgrants.
 const db = createWorkerDatabase();
 const mailQueue = new Queue<MailJobData>(MAIL_QUEUE, { connection });
+const fileQueues = {
+  scan: new Queue<FileJobData>(FILE_SCAN_QUEUE, { connection }),
+  purge: new Queue<FileJobData>(FILE_PURGE_QUEUE, { connection }),
+};
+// Bestandsverwerking (P2.1): tenantwerk als livcoach_app met de onderneming uit het event; de scanner
+// is clamd, de opslag de privé-S3. Zonder bereikbare scanner komt geen bestand beschikbaar.
+const appDb = createAppDatabase();
+const storage = new S3ObjectStorage(loadS3Config());
+const scanner = new ClamAvScanner(loadClamAvConfig());
+const fileDeps = { db: appDb, storage, scanner, log: (m: string) => console.log(`[workers] ${m}`) };
+const scanWorker = createFileScanWorker(connection, fileDeps);
+const purgeWorker = createFilePurgeWorker(connection, fileDeps);
+for (const worker of [scanWorker, purgeWorker]) {
+  worker.on('failed', (job, error) =>
+    console.error(
+      `[workers] bestandsjob ${job?.id ?? '?'} (poging ${String(job?.attemptsMade ?? '?')}) mislukt: ${error.message}`,
+    ),
+  );
+}
 const cacheRedis = new Redis({
   host: process.env.REDIS_HOST ?? '127.0.0.1',
   port: Number(process.env.REDIS_PORT ?? 6379),
@@ -41,7 +64,7 @@ const interval = setInterval(
   () => {
     if (relaying || shuttingDown) return;
     relaying = true;
-    relayOutbox(db, mailQueue, 50, entitlementCache)
+    relayOutbox(db, mailQueue, 50, entitlementCache, fileQueues)
       .catch((error: unknown) =>
         console.error(
           `[workers] outbox-relay mislukt: ${error instanceof Error ? error.message : 'onbekend'}`,
@@ -61,8 +84,13 @@ async function shutdown(signal: string): Promise<void> {
   clearInterval(interval);
   await Promise.allSettled([
     mailWorker.close(),
+    scanWorker.close(),
+    purgeWorker.close(),
     mailQueue.close(),
+    fileQueues.scan.close(),
+    fileQueues.purge.close(),
     db.disconnect(),
+    appDb.disconnect(),
     cacheRedis.quit(),
   ]);
   process.exit(0);

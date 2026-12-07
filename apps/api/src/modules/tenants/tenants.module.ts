@@ -6,6 +6,7 @@ import { PlatformBrandingController, TenantBrandingController } from './api/bran
 import { PlatformDashboardController } from './api/dashboard.controller.js';
 import { PlatformTenantsController } from './api/platform-tenants.controller.js';
 import { BrandingService } from './application/branding.service.js';
+import { TenantBrandingService } from './application/tenant-branding.service.js';
 import { PlatformTenantService } from './application/platform-tenant.service.js';
 
 @Module({
@@ -16,6 +17,7 @@ import { PlatformTenantService } from './application/platform-tenant.service.js'
     TenantBrandingController,
     PlatformDashboardController,
   ],
-  providers: [PlatformTenantService, BrandingService],
+  providers: [PlatformTenantService, BrandingService, TenantBrandingService],
+  exports: [BrandingService],
 })
 export class TenantsModule {}

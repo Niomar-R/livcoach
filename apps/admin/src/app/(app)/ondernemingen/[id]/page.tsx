@@ -11,6 +11,7 @@ import { isApiError } from '../../../../lib/errors';
 import { useAsync } from '../../../../lib/useAsync';
 import { usePageTitle } from '../../../../lib/usePageTitle';
 import { BrandingSection } from './BrandingSection';
+import { LogoSection } from './LogoSection';
 import { ModulesSection } from './ModulesSection';
 import { StatusSection } from './StatusSection';
 import { SubscriptionSection } from './SubscriptionSection';
@@ -67,6 +68,7 @@ export default function TenantDetailPage() {
       />
       <ModulesSection tenant={data} onChanged={tenant.reload} onMessage={setMessage} />
       <BrandingSection tenant={data} onChanged={tenant.reload} onMessage={setMessage} />
+      <LogoSection tenant={data} onChanged={tenant.reload} onMessage={setMessage} />
       <UsersSection tenantId={data.id} onMessage={setMessage} />
     </>
   );

@@ -69,7 +69,7 @@ describe('constraints van de module Tenants', () => {
     expect(new Set(rows.map((r) => r.data_type))).toEqual(new Set(['timestamp with time zone']));
   });
 
-  it('primary_color: alleen #RRGGBB; één branding-rij per onderneming; logo zonder FK', async () => {
+  it('primary_color: alleen #RRGGBB; één branding-rij per onderneming; logo alleen naar een beschikbaar bestand', async () => {
     const t = await create({});
     for (const primaryColor of ['red', '#12345', '#1234567', '112233', '#GGGGGG']) {
       await expect(
@@ -81,10 +81,19 @@ describe('constraints van de module Tenants', () => {
     }
     const ok = await platform.transaction((tx) =>
       tx.tenantBranding.create({
-        data: { tenantId: t.id, primaryColor: '#0a1B2c', logoFileId: crypto.randomUUID() },
+        data: { tenantId: t.id, primaryColor: '#0a1B2c' },
       }),
     );
     expect(ok.primaryColor).toBe('#0a1B2c');
+    // Een logo verwijst naar een beschikbaar logobestand (P2.1); een onbekend id wordt geweigerd.
+    await expect(
+      platform.transaction((tx) =>
+        tx.tenantBranding.update({
+          where: { tenantId: t.id },
+          data: { logoFileId: crypto.randomUUID() },
+        }),
+      ),
+    ).rejects.toThrow(/beschikbaar logobestand/);
     await expect(
       platform.transaction((tx) =>
         tx.tenantBranding.create({ data: { tenantId: t.id, primaryColor: '#000000' } }),

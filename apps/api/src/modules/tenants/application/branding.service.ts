@@ -1,14 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AppDatabase, PlatformDatabase } from '@livcoach/database';
-import { NotFoundApiException } from '../../../common/api-exception.js';
+import type { PlatformDatabase } from '@livcoach/database';
+import {
+  ConflictApiException,
+  NotFoundApiException,
+  UnprocessableApiException,
+} from '../../../common/api-exception.js';
 import {
   type BrandingDto,
   type BrandingOutcome,
-  brandingForDisplay,
+  logoPath,
   deriveBranding,
   requireValidBranding,
 } from '../../../common/branding.js';
-import { APP_DATABASE, PLATFORM_DATABASE } from '../../../infrastructure/tokens.js';
+import { PLATFORM_DATABASE } from '../../../infrastructure/tokens.js';
 import { AuditService } from '../../audit/public/audit.service.js';
 
 export interface TenantBranding {
@@ -16,35 +20,74 @@ export interface TenantBranding {
   name: string;
   /** `null`: geen (geldige) huisstijl ingesteld; de client gebruikt het platformthema. */
   branding: BrandingDto | null;
+  /** Relatief pad van het logo (`/api/v1/public/tenants/...`); `null`: geen logo. */
+  logoUrl: string | null;
 }
 
 /**
  * Tenantbranding (D-116, D-119, D-126): de primaire kleur is de enige invoer. De afleiding staat in
  * `@livcoach/design-system`; hier alleen opslag, validatie bij wijzigen en levering. Instellen kan
- * alleen via de Control Plane (platformrol); de tenant leest de eigen branding via zijn eigen context.
+ * alleen via de Control Plane (platformrol) en deze service gebruikt daarom uitsluitend de platformdatabase
+ * (D-061); de tenant leest de eigen branding via `TenantBrandingService`.
  */
 @Injectable()
 export class BrandingService {
   constructor(
-    @Inject(APP_DATABASE) private readonly appDb: AppDatabase,
     @Inject(PLATFORM_DATABASE) private readonly platformDb: PlatformDatabase,
     private readonly audit: AuditService,
   ) {}
 
-  /** Branding van de eigen onderneming; `tenantId` komt uit de geverifieerde sessie. */
-  async getForTenant(tenantId: string): Promise<TenantBranding> {
-    return this.appDb.withTenant(tenantId, async (tx) => {
-      const tenant = await tx.tenant.findUnique({
-        where: { id: tenantId },
-        select: { name: true, branding: { select: { primaryColor: true } } },
+  /**
+   * Koppelt een logobestand (identifier uit Files) aan de onderneming, of ontkoppelt het (`null`).
+   * Tenants kent Files niet: de database bewaakt dat het een beschikbaar logobestand van deze
+   * onderneming is (FK + trigger `tenant_branding_logo_guard`). Geeft het vorige bestand terug zodat
+   * de aanroeper het kan opruimen.
+   */
+  async setLogoFileId(
+    tenantId: string,
+    fileId: string | null,
+    adminId: string,
+  ): Promise<{ previousFileId: string | null }> {
+    try {
+      return await this.platformDb.transaction(async (tx) => {
+        const branding = await tx.tenantBranding.findUnique({
+          where: { tenantId },
+          select: { logoFileId: true },
+        });
+        if (!branding) {
+          throw new ConflictApiException(
+            'branding_missing',
+            'Stel eerst een huisstijl in voordat een logo wordt gekoppeld.',
+          );
+        }
+        const previous = branding.logoFileId;
+        if (previous !== fileId) {
+          await tx.tenantBranding.update({ where: { tenantId }, data: { logoFileId: fileId } });
+          await this.audit.log(tx, tenantId, {
+            actor: { type: 'platform_admin', id: adminId },
+            action: fileId ? 'platform.tenant.logo.set' : 'platform.tenant.logo.removed',
+            target: { type: 'tenant', id: tenantId },
+            metadata: { from: previous, to: fileId },
+          });
+        }
+        return { previousFileId: previous === fileId ? null : previous };
       });
-      if (!tenant) throw new NotFoundApiException();
-      return {
-        tenantId,
-        name: tenant.name,
-        branding: brandingForDisplay(tenant.branding?.primaryColor),
-      };
-    });
+    } catch (error) {
+      // Check-violation van de trigger (geen beschikbaar logo) of FK-fout (ander of onbekend bestand).
+      const e = error as { code?: string; message?: string; meta?: { code?: string } };
+      if (
+        e.code === 'P2003' ||
+        e.meta?.code === '23514' ||
+        e.meta?.code === '23503' ||
+        /beschikbaar logobestand|tenant_branding_tenant_id_logo_file_id_fkey/u.test(e.message ?? '')
+      ) {
+        throw new UnprocessableApiException(
+          'invalid_logo',
+          'Dit bestand is geen beschikbaar logo van deze onderneming.',
+        );
+      }
+      throw error;
+    }
   }
 
   /** Voorbeeld voor de instelpagina: geen opslag, altijd 200, ook bij een onvoldoende kleur. */
@@ -84,7 +127,15 @@ export class BrandingService {
           brandingVersion: next.version,
         },
       });
-      return { tenantId, name: tenant.name, branding: next };
+      const logoFileId = (
+        await tx.tenantBranding.findUnique({ where: { tenantId }, select: { logoFileId: true } })
+      )?.logoFileId;
+      return {
+        tenantId,
+        name: tenant.name,
+        branding: next,
+        logoUrl: logoPath(tenantId, logoFileId),
+      };
     });
   }
 }

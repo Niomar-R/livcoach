@@ -190,7 +190,7 @@ Het ontwerp volgt WCAG 2.2 niveau AA als minimum voor web en mobiel. Of een form
 | 2 | Aanvullende tenantkleuren | Besloten (D-119): alleen een primaire kleur. |
 | 3 | Dark mode in de MVP | Niet vastgelegd; hoofdstuk 6 is zo opgezet dat het later kan worden toegevoegd. |
 | 4 | Afbeeldingsslots | Aantal, plaats en afmetingen worden bij de implementatie vastgesteld. |
-| 5 | Publieke levering van brandingbestanden | Het loginscherm vraagt branding voor aanmelding; of die bestanden publiek (niet-raadbaar) of via een tijdelijke URL worden geleverd, hoort bij [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). |
+| 5 | Publieke levering van brandingbestanden | Besloten (D-133, P2.1): geen publieke bucket; het logo wordt geleverd via een publiek API-endpoint met een niet-raadbare, onveranderlijke URL (bestand-id), alleen voor het huidige beschikbare logo. Zie §11. |
 | 6 | Toegankelijkheidsverklaring | Formele verplichting en niveau (WCAG 2.2 AA is hier als minimum aangenomen) niet bevestigd. |
 | 7 | Verwijzing naar het platformmerk op tenantschermen | Of een discrete platformverwijzing wordt getoond ("mogelijk gemaakt door") is niet beslist. |
 | 8 | Tokenformaat en tooling | Implementatiekeuze voor de eerste implementatiefase, binnen de regels van dit document. De generatortools voor Swift en Kotlin zijn een keuze voor P6 (D-080). |
@@ -231,3 +231,11 @@ Alle menging is op hele kanaalwaarden afgerond, zodat Swift en Kotlin later hetz
 ### 10.4 Voorbeeld in de Control Plane
 
 De instelpagina toont het voorbeeld (knoppen in alle toestanden, link- en tekstvoorbeeld, focusring, tokentabel, contrastwaarden) op basis van `POST /platform/branding/preview`: de frontend rekent niets zelf uit (regel 5). Bij een onvoldoende kleur toont het de melding met contrast en een knop om de voorgestelde kleur over te nemen.
+
+## 11. Zoals gebouwd (P2.1): logo
+
+**Eisen.** PNG, JPEG of WebP; maximaal 512 KiB; langste zijde 256 tot 4096 pixels en kortste zijde minstens 16. **SVG is uitgesloten** (D-133): een vectorbestand kan scripts bevatten en saneren is een eigen aanvalsoppervlak; DS-06 is zo ook voor vectorbestanden afgedekt, omdat ze simpelweg worden geweigerd. Een variant voor donkere achtergrond en een compacte variant (`brand.logo.dark`, `brand.logo.mark`) volgen later; nu is er een logo. Het type wordt aan de inhoud (magic bytes) vastgesteld, niet aan de extensie of het opgegeven type, en elk bestand wordt op virussen gescand voordat het beschikbaar komt ([SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §4.1).
+
+**Instellen.** Alleen de platformbeheerder, in de Control Plane (detailpagina van de onderneming, sectie Logo: uploaden, vervangen, verwijderen, met voorbeeld). De browser uploadt rechtstreeks naar de opslag met een ondertekende URL, de UI wacht op de controle en koppelt het logo pas als het bestand `available` is. Een geweigerd bestand toont een Nederlandse reden. Er is geen schrijfroute voor tenants (DS-05).
+
+**Levering.** `GET /api/v1/public/tenants/:tenantId/logo/:fileId`, zonder aanmelding, met rate limiting per IP (standaard 600 per 15 minuten). De API levert alleen als dat bestand het huidige beschikbare logo van die onderneming is (`lookup_tenant_logo`); een vervangen, verwijderd, geweigerd of vreemd bestand geeft `404`. Antwoordheaders: `ETag` (SHA-256), `304` bij `If-None-Match`, `Cache-Control: public, max-age=86400`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `Cross-Origin-Resource-Policy: cross-origin`. Omdat het bestand-id in de URL staat en bij vervangen verandert, is de URL onveranderlijk en veilig te cachen. Het veld `logoUrl` (relatief pad, of `null`) staat in `POST /auth/tenant-lookup` en `GET /auth/invitations/:token` (vóór aanmelding), in `GET /tenant/branding` (na aanmelding) en in het tenantdetail van de Control Plane. De Control Plane proxyt `/api/v1/public/` naar de API.

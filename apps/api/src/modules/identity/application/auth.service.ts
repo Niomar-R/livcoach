@@ -7,7 +7,7 @@ import {
   InvalidCredentialsException,
   NotFoundApiException,
 } from '../../../common/api-exception.js';
-import { type BrandingDto, brandingForDisplay } from '../../../common/branding.js';
+import { type BrandingDto, brandingForDisplay, logoPath } from '../../../common/branding.js';
 import type { AppConfig } from '../../../config/app-config.js';
 import { RateLimiter } from '../../../infrastructure/rate-limiter.js';
 import { APP_CONFIG, APP_DATABASE } from '../../../infrastructure/tokens.js';
@@ -68,6 +68,7 @@ export class AuthService {
     name: string;
     primaryColor: string | null;
     branding: BrandingDto | null;
+    logoUrl: string | null;
   }> {
     await enforceRateLimit(
       this.limiter,
@@ -84,6 +85,7 @@ export class AuthService {
       name: tenant.name,
       primaryColor: tenant.primaryColor,
       branding: brandingForDisplay(tenant.primaryColor),
+      logoUrl: logoPath(tenant.id, tenant.logoFileId),
     };
   }
 

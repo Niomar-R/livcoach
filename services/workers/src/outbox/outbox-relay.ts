@@ -1,6 +1,12 @@
 import type { OutboxEventRecord, WorkerDatabase } from '@livcoach/database';
-import { ENTITLEMENT_CHANGED_EVENT } from '@livcoach/domain';
+import {
+  ENTITLEMENT_CHANGED_EVENT,
+  FILE_DELETED_EVENT,
+  FILE_SCAN_REQUESTED_EVENT,
+} from '@livcoach/domain';
 import type { Queue } from 'bullmq';
+import { FILE_JOB_OPTIONS } from '../files/file-workers.js';
+import type { FileJobData } from '../files/file-processors.js';
 
 export const MAIL_QUEUE = 'mail';
 /** Eventtypes die een mail opleveren. */
@@ -12,6 +18,12 @@ export const MAIL_EVENT_TYPES = new Set([
 /** Poort naar de entitlement-cache in Redis (sleutel: `entitlementCacheKey`). */
 export interface EntitlementCache {
   invalidate(tenantId: string): Promise<void>;
+}
+
+/** Queues voor Files: scan na upload en opruimen van verwijderde bestanden. */
+export interface FileQueues {
+  scan: Queue<FileJobData>;
+  purge: Queue<FileJobData>;
 }
 
 export interface MailJobData {
@@ -28,6 +40,8 @@ export interface MailJobData {
  * event als verwerkt. Dubbele runs of een herstart leveren geen dubbele job op: dezelfde jobId
  * wordt door BullMQ genegeerd zolang de job bewaard blijft (zie `removeOnComplete`).
  *
+ * `files.file.scan_requested` en `files.file.deleted` worden jobs voor de scan- en opruimworker (P2.1).
+ *
  * `subscriptions.entitlement.changed` maakt de entitlement-cache van die onderneming ongeldig
  * (SAAS_ARCHITECTURE.md §4.8); idempotent, dus veilig bij herhaalde aflevering. Faalt Redis, dan blijven
  * de events onverwerkt en volgt een nieuwe poging.
@@ -37,9 +51,27 @@ export async function relayOutbox(
   mailQueue: Queue<MailJobData>,
   limit = 50,
   entitlementCache?: EntitlementCache,
+  fileQueues?: FileQueues,
 ): Promise<number> {
   return db.processOutbox(limit, async (events: OutboxEventRecord[]) => {
     for (const event of events) {
+      if (
+        (event.eventType === FILE_SCAN_REQUESTED_EVENT || event.eventType === FILE_DELETED_EVENT) &&
+        event.tenantId &&
+        fileQueues
+      ) {
+        const fileId = (event.payload as { fileId?: unknown }).fileId;
+        if (typeof fileId !== 'string') continue;
+        const queue =
+          event.eventType === FILE_SCAN_REQUESTED_EVENT ? fileQueues.scan : fileQueues.purge;
+        // De onderneming komt uit het event (door de API geschreven in dezelfde transactie), nooit uit invoer.
+        await queue.add(
+          event.eventType === FILE_SCAN_REQUESTED_EVENT ? 'scan' : 'purge',
+          { eventId: event.id, tenantId: event.tenantId, fileId },
+          { jobId: event.id, ...FILE_JOB_OPTIONS },
+        );
+        continue;
+      }
       if (event.eventType === ENTITLEMENT_CHANGED_EVENT && event.tenantId && entitlementCache) {
         await entitlementCache.invalidate(event.tenantId);
         continue;

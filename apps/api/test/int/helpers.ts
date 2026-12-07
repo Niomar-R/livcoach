@@ -18,6 +18,7 @@ export const baseUrls = {
   migrate: process.env.DATABASE_URL_MIGRATE ?? dev('livcoach_owner'),
   app: process.env.DATABASE_URL_APP ?? dev('livcoach_app'),
   platform: process.env.DATABASE_URL_PLATFORM ?? dev('livcoach_platform'),
+  worker: process.env.DATABASE_URL_WORKER ?? dev('livcoach_worker'),
 };
 const databaseDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -47,11 +48,18 @@ export const TEST_ENV: Record<string, string> = {
   RATE_LIMIT_ACCEPT_IP_MAX: '10000',
   RATE_LIMIT_REFRESH_IP_MAX: '10000',
   RATE_LIMIT_PLATFORM_LOGIN_IP_MAX: '10000',
+  RATE_LIMIT_LOGO_IP_MAX: '10000',
+  // Lokale objectopslag (SeaweedFS uit docker-compose); in CI dezelfde dienst op dezelfde poort.
+  S3_ENDPOINT: process.env.S3_ENDPOINT ?? 'http://127.0.0.1:8333',
+  S3_REGION: 'us-east-1',
+  S3_ACCESS_KEY: process.env.S3_ACCESS_KEY ?? 'livcoach_dev',
+  S3_SECRET_KEY: process.env.S3_SECRET_KEY ?? 'livcoach_dev_secret',
+  S3_BUCKET: process.env.S3_BUCKET ?? 'livcoach-test',
 };
 
 export interface TestEnv {
   app: INestApplication;
-  urls: { migrate: string; app: string; platform: string };
+  urls: { migrate: string; app: string; platform: string; worker: string };
   redis: Redis;
   close(): Promise<void>;
 }
@@ -70,6 +78,7 @@ export async function createTestEnv(
     migrate: withDb(baseUrls.migrate, name),
     app: withDb(baseUrls.app, name),
     platform: withDb(baseUrls.platform, name),
+    worker: withDb(baseUrls.worker, name),
   };
   const owner = new pg.Client({ connectionString: urls.migrate });
   await owner.connect();

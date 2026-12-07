@@ -5,6 +5,7 @@ import { NoModule, RequiresPermission } from '../../access-control/public/declar
 import { PERMISSIONS } from '../../access-control/public/permissions.js';
 import { type AuthContext, CurrentAuth, PlatformOnly } from '../../identity/public/auth-context.js';
 import { AuditQueryService } from '../application/audit-query.service.js';
+import { PlatformAuditQueryService } from '../application/platform-audit-query.service.js';
 import {
   AuditLogDto,
   PlatformAuditQueryDto,
@@ -42,7 +43,7 @@ export class TenantAuditController {
 @PlatformOnly()
 @Controller('platform')
 export class PlatformAuditController {
-  constructor(private readonly audit: AuditQueryService) {}
+  constructor(private readonly audit: PlatformAuditQueryService) {}
 
   @Get('audit-logs')
   @ApiOkResponse({

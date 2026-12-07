@@ -84,6 +84,9 @@ export class TenantListItemDto extends TenantSummaryDto {
 export class TenantDetailDto extends TenantSummaryDto {
   @ApiProperty({ nullable: true, type: String }) primaryColor!: string | null;
   @ApiProperty({ nullable: true, type: BrandingDto }) branding!: BrandingDto | null;
+  @ApiProperty({ nullable: true, type: String, description: 'Relatief pad van het logo.' })
+  logoUrl!: string | null;
+  @ApiProperty({ nullable: true, type: String }) logoFileId!: string | null;
   @ApiProperty({ nullable: true, type: String }) planId!: string | null;
   @ApiProperty({ nullable: true, type: String }) planName!: string | null;
   @ApiProperty({ nullable: true, type: String }) subscriptionStatus!: string | null;

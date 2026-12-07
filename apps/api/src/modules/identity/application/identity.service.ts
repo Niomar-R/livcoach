@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AppDatabase, PlatformDatabase } from '@livcoach/database';
+import type { AppDatabase, PlatformDatabase, TenantTransaction } from '@livcoach/database';
 import { NotFoundApiException } from '../../../common/api-exception.js';
 import { APP_DATABASE, PLATFORM_DATABASE } from '../../../infrastructure/tokens.js';
 import { AuditService, type ActorType } from '../../audit/public/audit.service.js';
@@ -21,6 +21,15 @@ export class IdentityService {
   /** Maakt de systeemrollen owner, trainer en client aan (idempotent). Alleen via de platformrol. */
   provisionTenantRoles(tenantId: string): Promise<void> {
     return this.platform.createSystemRoles(tenantId);
+  }
+
+  /** Rol-id's van een gebruiker (voor autorisatiebeslissingen van andere modules), binnen een lopende tenanttransactie. */
+  async roleIdsOf(tx: TenantTransaction, tenantId: string, userId: string): Promise<string[]> {
+    const rows = await tx.userRole.findMany({
+      where: { tenantId, userId },
+      select: { roleId: true },
+    });
+    return rows.map((r) => r.roleId);
   }
 
   /** Deactiveert een account en trekt alle sessies in. Het dossier blijft intact. */

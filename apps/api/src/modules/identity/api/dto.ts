@@ -35,6 +35,13 @@ export class TenantLookupResponseDto {
     description: 'Afgeleide tokens (D-126). `null`: gebruik het platformthema.',
   })
   branding!: BrandingDto | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'Relatief pad van het logo (publiek, niet te raden bestand-id); de client voegt zijn API-oorsprong toe. `null`: geen logo.',
+  })
+  logoUrl!: string | null;
 }
 
 export class LoginDto {
@@ -95,6 +102,7 @@ export class InvitationPreviewDto {
   @ApiProperty() tenantName!: string;
   @ApiProperty({ nullable: true, type: String }) primaryColor!: string | null;
   @ApiProperty({ nullable: true, type: BrandingDto }) branding!: BrandingDto | null;
+  @ApiProperty({ nullable: true, type: String }) logoUrl!: string | null;
   @ApiProperty() email!: string;
   @ApiProperty() expiresAt!: Date;
 }
