@@ -120,6 +120,8 @@ Alle tabellen zijn tenanttabellen.
 | `client_preferences` | `client_id`, `key`, `value` | Algemene voorkeuren. Voedingsvoorkeuren staan in `nutrition_preferences`. |
 | `client_consents` | `client_id`, `consent_type`, `version`, `granted_at`, `withdrawn_at` | Alleen toevoegen. Intrekken is een nieuwe tijdstempel, geen verwijdering. |
 | `client_status_history` | `client_id`, `from_status`, `to_status`, `changed_by`, `changed_at` | Alleen toevoegen. |
+| `coaching_packages` | `id`, `name`, `description`, `price_cents`, `currency`, `duration_days`, `status` | Toevoeging (D-117). Pakketten die de trainer aanbiedt. Een pakket in gebruik wordt gearchiveerd, niet gewijzigd: een nieuwe prijs is een nieuw pakket. |
+| `client_packages` | `id`, `client_id`, `package_id`, `starts_on`, `ends_on`, `status`, `price_cents`, `currency` | Toevoeging (D-117). Koppeling van een pakket aan een klant, alleen door de trainer (D-008). Prijs wordt bij koppelen vastgelegd, zodat een later gewijzigd pakket de afspraak met de klant niet verandert. |
 
 Training, voeding, voortgang, communicatie en facturatie verwijzen altijd naar `clients (tenant_id, id)`, niet naar `users`.
 
@@ -216,8 +218,8 @@ Alle tabellen zijn tenanttabellen, behalve waar aangegeven.
 | `notification_preferences` | `user_id`, `channel`, `event_key`, `enabled` | |
 | `notification_templates` | `tenant_id` optioneel, `event_key`, `channel`, `subject`, `body` | Gemengd: platformsjablonen plus eigen varianten. |
 | `notification_deliveries` | `user_id`, `event_key`, `channel`, `status`, `sent_at`, `error` | |
-| `appointments` | `id`, `client_id`, `trainer_user_id`, `starts_at`, `ends_at`, `status`, `location` | Alleen de trainer maakt en wijzigt afspraken (D-008). |
-| `appointment_reminders` | `appointment_id`, `remind_at`, `channel`, `sent_at` | |
+| `appointments` | `id`, `client_id`, `trainer_user_id`, `starts_at`, `ends_at`, `status`, `location` | Alleen de trainer maakt en wijzigt afspraken (D-008). Onderdeel van de MVP, fase P2 (D-114). |
+| `appointment_reminders` | `appointment_id`, `remind_at`, `channel`, `sent_at` | Volgt met de communicatiefase (P8), omdat herinneringen via notificaties lopen. |
 
 ## 10. Facturatie
 

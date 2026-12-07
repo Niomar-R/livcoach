@@ -36,7 +36,7 @@ Omdat een e-mailadres niet uniek is over het platform, moet vóór het inloggen 
 | Mobiele app, eerste keer | De klant opent de uitnodigingslink. De link bevat een eenmalig token; de app haalt daarmee de onderneming op en bewaart die op het apparaat. |
 | Mobiele app, zonder link | De klant voert de ondernemingscode in (`tenants.login_code`), een korte code die de trainer kan doorgeven. |
 | Mobiele app, daarna | De onderneming staat op het apparaat. Het inlogscherm toont naam en huisstijl van de onderneming en vraagt alleen e-mailadres en wachtwoord. |
-| Trainer Web | Een adres per onderneming. De vorm (subdomein of pad) hangt af van de domeinnaam (D-101). |
+| Trainer Web | Een subdomein per onderneming, bijvoorbeeld `gerr.<platformdomein>` (D-081). Het subdomein volgt uit `tenants.slug`. De domeinnaam zelf is nog open (D-101). |
 | Control Plane | Eigen adres, alleen voor platformbeheerders. |
 
 Regels:
@@ -141,7 +141,7 @@ De modulesleutels volgen de backendmodules: `crm`, `training`, `nutrition`, `pro
 - De Control Plane gebruikt de databaserol `livcoach_platform`. Die rol heeft geen rechten op de tabellen met dossier-, trainings-, voedings-, voortgangs-, communicatie- en financiële gegevens van ondernemingen. De beperking uit D-016 is daarmee technisch afgedwongen en hangt niet af van applicatiecode.
 - Wat een platformbeheerder wel kan: ondernemingen aanmaken, activeren en blokkeren; abonnement en modules instellen; de eerste eigenaar uitnodigen; accounts van een onderneming blokkeren of een wachtwoordherstel in gang zetten; technische status en auditgegevens inzien.
 - Wat niet kan: klantdossiers, schema's, metingen, foto's, berichten of facturen van een onderneming lezen.
-- Tijdelijke ondersteuningstoegang tot een dossier bestaat niet, tenzij daarover wordt besloten (D-111). Als die er komt: alleen op verzoek van de onderneming, met einddatum, en volledig vastgelegd in de audit.
+- Tijdelijke ondersteuningstoegang tot een dossier bestaat niet en wordt niet gebouwd (D-111). Ondersteuning op inhoud loopt via de onderneming zelf.
 - Elke handeling van een platformbeheerder komt in `audit_logs`.
 
 ## 9. Vastlegging
@@ -173,8 +173,8 @@ Uit de roadmap, onderdeel tenantisolatie. Fase P1 is pas gereed als deze slagen 
 
 ## 11. Open punten
 
-- Vorm van tenant-URL's voor Trainer Web: subdomein of pad (D-101).
-- Verzending van e-mail voor uitnodigingen en wachtwoordherstel (D-110).
+- Domeinnaam (D-101).
+- Concrete EU-maildienst voor uitnodigingen en wachtwoordherstel (D-110); de soort staat vast (D-082).
 - Of tweestapsverificatie voor eigenaren verplicht wordt in plaats van beschikbaar.
 - Levensduur van tokens en sessies: vast te stellen bij de bouw in P1, met kortere waarden voor de Control Plane.
 - Inloggen met passkeys als latere uitbreiding.

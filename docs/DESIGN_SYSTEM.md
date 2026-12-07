@@ -1,6 +1,6 @@
 # Designsysteem LivCoach
 
-Dit document legt vast hoe LivCoach een centraal platformmerk combineert met tenantbranding (logo, kleuren en afbeeldingen per onderneming). Het beschrijft de tokenstructuur, wat een tenant wel en niet mag aanpassen, de contrast- en toegankelijkheidseisen bij tenantkleuren en hoe web en mobiel dezelfde tokens delen via `packages/design-system` (`@livcoach/design-system`). Het document bevat bewust geen concrete merkkleuren, logo's of lettertypen: het platformmerk is nog niet ontworpen en LivCoach is slechts de werknaam. Het legt de structuur en de regels vast waarbinnen dat ontwerp later wordt ingevuld. Toepassing in de app staat in [MOBILE_APP.md](MOBILE_APP.md); de instelschermen in [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md), 4.10.
+Dit document legt vast hoe LivCoach een centraal platformmerk combineert met tenantbranding (logo, kleuren en afbeeldingen per onderneming). Het beschrijft de tokenstructuur, wat een tenant wel en niet mag aanpassen, de contrast- en toegankelijkheidseisen bij tenantkleuren en hoe web en de native apps dezelfde tokenbron delen via `packages/design-system` (`@livcoach/design-system`). Het document bevat bewust geen concrete merkkleuren, logo's of lettertypen: het platformmerk is nog niet ontworpen en LivCoach is slechts de werknaam. Het legt de structuur en de regels vast waarbinnen dat ontwerp later wordt ingevuld. Toepassing in de app staat in [MOBILE_APP.md](MOBILE_APP.md); de instelschermen in [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md), 4.10.
 
 ## 1. Uitgangspunten
 
@@ -9,7 +9,7 @@ Dit document legt vast hoe LivCoach een centraal platformmerk combineert met ten
 | Eén centraal platformmerk | Het product heeft één merkidentiteit (werknaam LivCoach, voorlopig). Platformonderdelen (Control Plane, appnaam en -icoon in de stores, e-mails van het platform) tonen dat merk. |
 | Tenantbranding binnen het platformmerk | Elke onderneming heeft een eigen logo, kleuren en afbeeldingen in Trainer Web en in de gedeelde klantenapp. Dit is een MVP-eis. |
 | Tokens, geen vaste waarden | Componenten verwijzen naar design tokens en nooit naar vaste kleuren, zodat een tenantthema zonder codewijziging werkt. |
-| Eén bron voor web en mobiel | Web (Next.js) en mobiel (React Native) gebruiken dezelfde tokens uit `packages/design-system`. |
+| Eén bron voor web en apps | De tokens in `packages/design-system` zijn de bron. Daaruit worden CSS en TypeScript gegenereerd voor web (Next.js) en Swift en Kotlin voor de native iOS- en Android-app (D-080). |
 | Toegankelijkheid gaat voor merk | Een tenantkeuze mag de leesbaarheid niet schaden; het systeem corrigeert of weigert in plaats van een onleesbare combinatie toe te staan. |
 | Geen aparte branded apps | Aparte apps per onderneming zijn uitgesloten; branding vindt plaats binnen één gedeelde app. |
 | Geen websitebuilder | Branding beperkt zich tot de applicaties; er is geen publieke website of paginabouwer per onderneming. |
@@ -49,16 +49,16 @@ De tenant levert een beperkte invoer. Alle verdere tokens worden door het systee
 | Logo | `brand.logo.light` en `brand.logo.dark` (varianten voor lichte en donkere achtergrond), `brand.logo.mark` (compacte variant) indien aangeleverd |
 | Afbeeldingen | `brand.image.login-hero`, `brand.image.home-banner` (plaatsen, zie hoofdstuk 5) |
 
-De afleiding (kleurschalen, toestanden, contrastkeuze) gebeurt in één gedeelde functie in `packages/design-system`, zodat web en mobiel identiek resulteren. De backend valideert de tenantinvoer opnieuw met dezelfde regels (zie hoofdstuk 6); de afleiding in de frontend is alleen weergave. Dit sluit aan op de regel dat de backend bepaalt wat is toegestaan.
+De afleidingsregels (kleurschalen, toestanden, contrastkeuze) staan in `packages/design-system`; voor web en backend draait de afleiding als gedeelde functie. Hoe de native apps identiek resultaat krijgen, is een open punt voor P6 (open punt 11). De backend valideert de tenantinvoer opnieuw met dezelfde regels (zie hoofdstuk 6); de afleiding in de frontend is alleen weergave. Dit sluit aan op de regel dat de backend bepaalt wat is toegestaan.
 
 ### 3.3 Themakeuze en levering
 
 | Onderwerp | Regel |
 |---|---|
 | Bron | Tokens zijn gedefinieerd in een platformneutraal formaat (bijvoorbeeld JSON) in `packages/design-system`. Het exacte formaat en de bouwtool zijn een implementatiekeuze voor de eerste implementatiefase. |
-| Web | Tokens worden gecompileerd naar CSS custom properties; het tenantthema wordt per verzoek of sessie als variabelenset op het rootelement gezet. |
-| Mobiel | Tokens worden gecompileerd naar een TypeScript-object dat de React Native-componenten via een themacontext gebruiken. |
-| Levering van het tenantthema | De API levert tenantinvoer (kleur, logo-URL's, afbeeldingen); de client leidt tokens af met de gedeelde functie. Logo's en afbeeldingen worden niet openbaar opgeslagen zonder controle: brandingbestanden zijn het enige bestandstype waarvoor een publiek leesbare, niet-raadbare locatie een voorstel is, omdat ze vóór aanmelding nodig zijn; dit hoort in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) bevestigd te worden (open punt). |
+| Web | Tokens worden gegenereerd naar CSS custom properties en een TypeScript-object; het tenantthema wordt per verzoek of sessie als variabelenset op het rootelement gezet. |
+| Apps | Tokens worden gegenereerd naar Swift (iOS) en Kotlin (Android) en door de native componenten gebruikt (D-080). De generatortool en de uitvoervorm zijn een keuze voor P6. |
+| Levering van het tenantthema | De API levert tenantinvoer (kleur, logo-URL's, afbeeldingen); de client leidt tokens af volgens de afleidingsregels (zie 3.2). Logo's en afbeeldingen worden niet openbaar opgeslagen zonder controle: brandingbestanden zijn het enige bestandstype waarvoor een publiek leesbare, niet-raadbare locatie een voorstel is, omdat ze vóór aanmelding nodig zijn; dit hoort in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) bevestigd te worden (open punt). |
 | Versiebeheer | Een wijziging in branding verhoogt een brandingversie, zodat clients (waaronder de app, zie [MOBILE_APP.md](MOBILE_APP.md)) de cache kunnen vernieuwen. |
 | Standaardthema | Een onderneming zonder ingestelde branding gebruikt het platformthema. |
 
@@ -70,11 +70,11 @@ Het pakket `@livcoach/design-system` bevat:
 |---|---|
 | Tokens | Primitieven en semantische tokens (hoofdstuk 3). |
 | Themafuncties | Afleiding van tenantthema uit invoer, contrastberekening, validatie van tenantkleuren. Dezelfde functies worden door de backend gebruikt voor validatie, via `packages/domain` of door import van dit pakket (de plaatsing is een implementatiekeuze). |
-| Componenten | Gedeelde presentatiecomponenten in twee uitvoeringen: web en React Native, met dezelfde namen, props en tokens. Welke componenten gedeeld worden of platformspecifiek blijven, wordt per component bepaald. |
+| Componenten | Webcomponenten in dit pakket. De apps bouwen hun componenten per platform (SwiftUI/Jetpack Compose-keuze is open voor P6) met dezelfde namen, dezelfde varianten en dezelfde tokens als de webcomponenten; componentcode wordt niet tussen web en apps gedeeld (D-080). |
 | Documentatie | Gebruiksrichtlijnen per component (toestanden, varianten, toegankelijkheid). |
 | Tests | Contrasttests op afgeleide tokens, visuele regressietests per thema (aanname, uit te werken in de implementatie). |
 
-Het pakket bevat geen bedrijfslogica en geen merk van een specifieke tenant. De afhankelijkheden van de applicaties zijn eenrichtingsverkeer: `apps/web`, `apps/admin` en `apps/mobile` gebruiken het pakket; het pakket kent de apps niet.
+Het pakket bevat geen bedrijfslogica en geen merk van een specifieke tenant. De afhankelijkheden van de applicaties zijn eenrichtingsverkeer: `apps/web` en `apps/admin` gebruiken het pakket rechtstreeks; `apps/ios` en `apps/android` gebruiken de uit het pakket gegenereerde Swift- en Kotlin-tokens; het pakket kent de apps niet.
 
 ## 5. Grenzen van tenantbranding
 
@@ -96,7 +96,7 @@ Het pakket bevat geen bedrijfslogica en geen merk van een specifieke tenant. De 
 | Tekstkleuren op neutrale vlakken en basisachtergronden | Leesbaarheid is gegarandeerd door het platform. |
 | Typografie (lettertype, schaal, regelhoogte) | Het platform bepaalt de typografie; tenant-lettertypen zijn niet in scope (aanname). |
 | Spacing, radii, schaduwen, bewegingen | Consistente bediening en prestaties. |
-| Indeling en navigatie | Vijf vaste tabs in de app en de modulegestuurde navigatie in Trainer Web zijn functioneel bepaald (zie [MOBILE_APP.md](MOBILE_APP.md) en [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md)). |
+| Indeling en navigatie | De vaste tabs in de app (Berichten alleen zodra de communicatiemodule bestaat en aan staat, D-118) en de modulegestuurde navigatie in Trainer Web zijn functioneel bepaald (zie [MOBILE_APP.md](MOBILE_APP.md) en [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md)). |
 | Iconografie | Eén iconenset voor het platform. |
 | Platformmerk-elementen | Appnaam, app-icoon, startscherm van de store-app, en de verwijzing naar het platformmerk (bijvoorbeeld "mogelijk gemaakt door", indien gewenst; open punt) blijven die van het platform. |
 | Teksten van het platform en juridische teksten | Niet aanpasbaar via branding. |
@@ -168,7 +168,7 @@ Het ontwerp volgt WCAG 2.2 niveau AA als minimum voor web en mobiel. Of een form
 | DS-04 | De afgeleide tekstkleur op de primaire kleur en de tekstvariant voor links voldoen voor een testset van kleuren (licht, donker, verzadigd, grijs) aan de contrasteisen. |
 | DS-05 | Een tenant kan statuskleuren, typografie en de indeling niet wijzigen; pogingen via de API worden geweigerd. |
 | DS-06 | Een geüpload logo dat niet voldoet aan type, grootte of inhoudsregels wordt geweigerd; scripts in vectorbestanden worden niet uitgevoerd. |
-| DS-07 | Web en mobiel leiden uit dezelfde tenantinvoer dezelfde tokens af (testbaar via een gedeelde testset in `packages/design-system`). |
+| DS-07 | Web, iOS en Android leiden uit dezelfde tenantinvoer dezelfde tokens af (testbaar via een gedeelde testset in `packages/design-system` die voor alle drie de platformen wordt uitgevoerd). |
 | DS-08 | De focusindicator is op elk tenantthema zichtbaar met minimaal 3 : 1 contrast. |
 | DS-09 | Een onderneming zonder ingestelde branding gebruikt het platformthema. |
 | DS-10 | Een wijziging van branding verandert de brandingversie, waarna de app de nieuwe huisstijl ophaalt. |
@@ -181,19 +181,20 @@ Het ontwerp volgt WCAG 2.2 niveau AA als minimum voor web en mobiel. Of een form
 | Tokenstructuur en themafuncties | `packages/design-system` |
 | Validatie van tenantinvoer | Backend (met gedeelde functie) |
 | Instelschermen voor branding | Trainer Web, module Instellingen (P1) |
-| Toepassing in de klantenapp | Mobiele app (P6) |
+| Toepassing in de klantenapp | Native apps iOS en Android (P6) |
 
 ## 9. Open punten
 
 | Nr. | Onderwerp | Toelichting en aanname |
 |---|---|---|
 | 1 | Platformmerk | Het merk (naam, logo, kleuren, typografie) bestaat nog niet; hier is niets verzonnen. LivCoach is een werknaam. De definitieve naam en het domein zijn open. |
-| 2 | Aanvullende tenantkleuren | Het fundament noemt "kleuren", het datamodel alleen `primary_color`. Aanname: in de MVP alleen primaire kleur, accentkleur optioneel. Te beslissen met [DATABASE_DESIGN.md](DATABASE_DESIGN.md). |
+| 2 | Aanvullende tenantkleuren (D-119) | Het fundament noemt "kleuren", het datamodel alleen `primary_color`. Aanname: in de MVP alleen primaire kleur, accentkleur optioneel. Te beslissen met [DATABASE_DESIGN.md](DATABASE_DESIGN.md). |
 | 3 | Dark mode in de MVP | Niet vastgelegd; hoofdstuk 6 is zo opgezet dat het later kan worden toegevoegd. |
 | 4 | Afbeeldingsslots | Aantal, plaats en afmetingen worden bij de implementatie vastgesteld. |
 | 5 | Publieke levering van brandingbestanden | Het loginscherm vraagt branding voor aanmelding; of die bestanden publiek (niet-raadbaar) of via een tijdelijke URL worden geleverd, hoort bij [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). |
 | 6 | Toegankelijkheidsverklaring | Formele verplichting en niveau (WCAG 2.2 AA is hier als minimum aangenomen) niet bevestigd. |
 | 7 | Verwijzing naar het platformmerk op tenantschermen | Of een discrete platformverwijzing wordt getoond ("mogelijk gemaakt door") is niet beslist. |
-| 8 | Tokenformaat en tooling | Implementatiekeuze voor de eerste implementatiefase, binnen de regels van dit document. |
+| 8 | Tokenformaat en tooling | Implementatiekeuze voor de eerste implementatiefase, binnen de regels van dit document. De generatortools voor Swift en Kotlin zijn een keuze voor P6 (D-080). |
 | 9 | Meertaligheid | Niet vastgelegd; aanname Nederlands. |
 | 10 | Branding van tenant-e-mails en facturen-PDF's | Of het tenantlogo en de kleuren daarin worden toegepast, hoort bij [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md) en de communicatiemodule. |
+| 11 | Afleiding van tenanttokens in de native apps | Besloten (D-126): de API levert de afgeleide tokens; de apps rekenen niets af. |

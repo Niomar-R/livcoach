@@ -21,7 +21,7 @@ De documenten in `docs/` zijn leidend. Lees het relevante document voordat je ie
 | `docs/FINANCE_ARCHITECTURE.md`  | Facturatie, nummering, betalingen, koppelingen              |
 | `docs/INFRASTRUCTURE.md`        | Cluster, netwerk, opslag, backups, uitrol                   |
 | `docs/SECURITY_PRIVACY.md`      | AVG, bestanden, audit, verwijderen                          |
-| `docs/MOBILE_APP.md`            | Gedeelde app                                                |
+| `docs/MOBILE_APP.md`            | Native iOS- en Android-app                                  |
 | `docs/DESIGN_SYSTEM.md`         | Platformmerk en tenantbranding                              |
 | `docs/bron/PRODUCTFUNDAMENT.md` | Oorspronkelijke input van de opdrachtgever; niet wijzigen   |
 
@@ -58,6 +58,8 @@ Wijzigingen hieraan vragen extra zorg en een tweede beoordeling:
 - De onderneming van een request komt uit de geverifieerde sessie, nooit uit invoer van de client.
 - Modules raken elkaars tabellen niet rechtstreeks aan.
 - Geen AI-functionaliteit, geen websitebuilder, geen aparte branded apps, geen zelfstandig boeken door klanten.
+- Mobiele apps zijn volledig native: Swift in `apps/ios`, Kotlin in `apps/android` (D-080). Contract met de API via de OpenAPI-specificatie; geen TypeScript-pakketten in de apps.
+- Fasevolgorde wijkt af van de bron: P7 Facturatie, P8 Communicatie (D-075).
 - Geen wijzigingen in clusters, ArgoCD of deploymentrepository's zonder uitdrukkelijk verzoek.
 
 ## Commando's

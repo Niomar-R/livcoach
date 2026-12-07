@@ -50,20 +50,21 @@ Acceptatiecriteria hebben een code (bijvoorbeeld CL-03) en zijn zo geformuleerd 
 |---|---|---|---|
 | Control Plane | Ondernemingen, Accounts, Abonnementen, Modules | P1 | MVP |
 | Control Plane | Dashboard, Audit | P1 | MVP (omvang zie 3.6) |
-| Control Plane | Facturatie aan SaaS-klanten | P8 | Open (zie 3.7) |
+| Control Plane | Facturatie aan SaaS-klanten | P7 | Open (zie 3.7) |
 | Control Plane | Integraties, Monitoring | P9 | MVP (operationeel) |
 | Trainer Web | Instellingen, gebruikersbeheer, huisstijl, modules | P1 | MVP |
 | Trainer Web | Klantenbeheer, klantdossier, notities, documenten | P2 | MVP |
+| Trainer Web | Pakketten (definiëren en aan klanten koppelen, D-117) | P2 | MVP |
 | Trainer Web | Intake | P2 | MVP |
 | Trainer Web | Trainingen | P3 | MVP |
 | Trainer Web | Voeding | P4 | MVP |
 | Trainer Web | Voortgang | P5 | MVP |
 | Trainer Web | Dashboard | Open | Open (zie 4.11) |
-| Trainer Web | Berichten | P7 | Na kern-MVP |
-| Trainer Web | Planning en afspraken | Open | Open (zie 4.8) |
-| Trainer Web | Facturatie | P8 | MVP |
-| Klantenapp | Authenticatie, tenantkeuze, vijf tabs met kernfunctionaliteit | P6 | MVP |
-| Klantenapp | Berichten (chat) en pushmeldingen | P7 | Na kern-MVP |
+| Trainer Web | Berichten | P8 | Na kern-MVP |
+| Trainer Web | Planning en afspraken (D-114) | P2 | MVP |
+| Trainer Web | Facturatie (D-075) | P7 | MVP |
+| Klantenapp | Authenticatie, tenantkeuze, tabs met kernfunctionaliteit (native iOS- en Android-app, D-080) | P6 | MVP |
+| Klantenapp | Berichten (chat), pushmeldingen en afspraakherinneringen | P8 | Na kern-MVP |
 | Klantenapp | Afspraken, documenten, profiel, facturen (aanvullende schermen) | P6 (afhankelijk van de onderliggende module) | MVP waar de module MVP is |
 | Integraties | Moneybird | P9 | Na kern-MVP |
 
@@ -116,7 +117,7 @@ Beheer van abonnementsplannen (naam, prijs, factureringsperiode, limieten) en de
 
 Bedrijfsregels:
 
-- Een limiet uit het plan (bijvoorbeeld aantal actieve klanten) wordt server-side afgedwongen. Welke limieten bestaan, is een open punt (zie hoofdstuk 12).
+- Een limiet uit het plan (bijvoorbeeld aantal actieve klanten) wordt server-side afgedwongen. Welke limieten bestaan, is een open punt (zie hoofdstuk 8).
 - Een abonnementswijziging heeft effect op de beschikbare modules volgens de planinstellingen.
 
 Acceptatiecriteria:
@@ -132,7 +133,7 @@ Fase P1, MVP. Rol: SaaS-beheerder (platformniveau) en beheerder (tenantniveau, b
 
 De SaaS-beheerder bepaalt welke modules voor een onderneming beschikbaar zijn (`module_entitlements`). De beheerder van de onderneming kan beschikbare modules die niet worden gebruikt uitschakelen (zie 4.10 en 5.3 voor het gedrag).
 
-Modulesleutels sluiten aan op de backenddomeinen: Identity, Tenants, Subscriptions, Access Control, CRM, Training, Nutrition, Progress, Communication, Scheduling, Finance, Integrations, Notifications, Reporting, Files. Welke daarvan uitschakelbaar zijn en welke altijd actief zijn (zoals Identity, Tenants, Access Control, Files), is een open punt (zie hoofdstuk 12).
+Modulesleutels sluiten aan op de backenddomeinen: Identity, Tenants, Subscriptions, Access Control, CRM, Training, Nutrition, Progress, Communication, Scheduling, Finance, Integrations, Notifications, Reporting, Files. Welke daarvan uitschakelbaar zijn en welke altijd actief zijn (zoals Identity, Tenants, Access Control, Files), is een open punt (zie hoofdstuk 8).
 
 Acceptatiecriteria: zie XM-05 tot en met XM-08 in hoofdstuk 5.
 
@@ -162,7 +163,7 @@ Acceptatiecriteria:
 
 ### 3.7 Facturatie aan SaaS-klanten
 
-Fase: Open. Het productfundament noemt de module "Facturatie: facturen aan SaaS-klanten" in de Control Plane, maar de roadmap plaatst de facturatiemodule in P8 en beschrijft de eigen facturatie voor trainers. Open punt: of SaaS-facturatie dezelfde module (met de platformeigenaar als uitgever) gebruikt. Zie [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md).
+Fase: Open. Het productfundament noemt de module "Facturatie: facturen aan SaaS-klanten" in de Control Plane, maar de roadmap plaatst de facturatiemodule in P7 (D-075) en beschrijft de eigen facturatie voor trainers. Open punt: of SaaS-facturatie dezelfde module (met de platformeigenaar als uitgever) gebruikt. Zie [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md).
 
 ### 3.8 Monitoring en Audit
 
@@ -185,7 +186,7 @@ Trainer Web (`apps/web`) heeft de navigatie: Dashboard, Klanten, Trainingen, Voe
 
 Fase P2, MVP. Rollen: trainer, beheerder.
 
-Schermen: klantenlijst (zoeken, filteren op status), klantdossier met tabbladen voor profiel, doelen, intake, notities, documenten, voorkeuren, toestemmingen en statusgeschiedenis; formulier nieuwe klant; uitnodiging versturen.
+Schermen: klantenlijst (zoeken, filteren op status), klantdossier met tabbladen voor profiel, doelen, intake, notities, documenten, voorkeuren, toestemmingen en statusgeschiedenis; formulier nieuwe klant; uitnodiging versturen; pakketten beheren en aan de klant koppelen (zie Pakketten hieronder).
 
 Workflow nieuwe klant:
 
@@ -193,17 +194,31 @@ Workflow nieuwe klant:
 2. De trainer stelt een intake beschikbaar of vult die samen met de klant in (zie 4.2).
 3. De trainer legt toestemmingen vast en zet de klantstatus.
 4. De trainer nodigt de klant uit voor de app; de klant maakt een account aan via de uitnodiging (zie [MOBILE_APP.md](MOBILE_APP.md)).
+5. De trainer koppelt een pakket aan de klant (zie Pakketten hieronder) en stelt desgewenst de zichtbaarheid van voortgang en facturen in. Zolang de trainer dat niet doet, ziet de nieuwe klant niets daarvan (D-121).
 
 Bedrijfsregels:
 
 - Een klant heeft één centraal dossier binnen de onderneming; training, voeding, voortgang, communicatie en facturatie verwijzen daarnaar.
-- Klantaccounts ontstaan alleen na uitnodiging door de trainer. Er is geen zelfregistratie en klanten sluiten geen pakket zelf af; het commerciële contact verloopt buiten het systeem.
+- Klantaccounts ontstaan alleen na uitnodiging door de trainer. Er is geen zelfregistratie en klanten sluiten nooit zelf een pakket af (D-008, D-117); het commerciële contact verloopt buiten het systeem en de trainer legt het resultaat vast als pakketkoppeling.
 - Het e-mailadres van een klant is uniek binnen de onderneming (genormaliseerd). Hetzelfde e-mailadres mag bij een andere onderneming bestaan als aparte klant en account.
 - Statuswijzigingen (bijvoorbeeld prospect, actief, gepauzeerd, beëindigd) worden vastgelegd in `client_status_history`. De exacte statusset is een open punt.
 - Notities van de trainer (`client_notes`) zijn niet zichtbaar voor de klant.
 - Documenten worden privé opgeslagen; toegang verloopt via geautoriseerde, tijdelijke toegang (zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md)).
 - Toestemmingen (`client_consents`) worden per soort vastgelegd met tijdstip; verwerking van bijzondere persoonsgegevens vereist een geregistreerde toestemming of andere vastgelegde grondslag (zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md)).
 - Beëindigen van een klant verwijdert geen historische gegevens; verwijdering verloopt via het verwijderproces uit [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
+- Standaardzichtbaarheid (D-121): een nieuwe klant ziet geen voortgang en geen facturen totdat de trainer de zichtbaarheid instelt.
+
+Pakketten (D-117, fase P2):
+
+- Het pakket is een entiteit. De trainer definieert pakketten met naam, prijs, looptijd en omschrijving (`coaching_packages`) en koppelt een pakket aan een klant (`client_packages`). De tabelontwerpen staan in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+- Alleen de trainer (volgens rechten) definieert en koppelt pakketten. Een klant sluit nooit zelf een pakket af en kan pakketten niet wijzigen.
+- Het factureren op basis van een pakket volgt in de facturatiefase (P7, zie 4.9). Terugkerende facturen zijn een apart open punt (D-125).
+
+Workflow pakket:
+
+1. De trainer definieert een pakket (naam, prijs, looptijd, omschrijving).
+2. De trainer koppelt het pakket aan een klant.
+3. De koppeling is zichtbaar in het klantdossier; vanaf P7 kan de trainer op basis van het gekoppelde pakket een factuur opstellen.
 
 Acceptatiecriteria:
 
@@ -215,7 +230,11 @@ Acceptatiecriteria:
 | CL-04 | Notities van de trainer zijn voor de klant niet zichtbaar, ook niet via de API. |
 | CL-05 | Een geüpload document is alleen bereikbaar via een geautoriseerde aanvraag; de directe opslaglocatie is niet publiek. |
 | CL-06 | Een trainer van onderneming A kan geen klant, document of notitie van onderneming B opvragen (zie XM-01). |
-| CL-07 | Het klantdossier toont alle gekoppelde onderdelen (intake, doelen, training, voeding, voortgang, facturen) vanuit één dossier. |
+| CL-07 | Het klantdossier toont alle gekoppelde onderdelen (intake, doelen, training, voeding, voortgang, facturen, pakket) vanuit één dossier. |
+| CL-09 | Een trainer kan een pakket definiëren met naam, prijs, looptijd en omschrijving en dit wijzigen. |
+| CL-10 | Een trainer kan een pakket aan een klant van de eigen onderneming koppelen; de koppeling is zichtbaar in het klantdossier. |
+| CL-11 | Een klant kan geen pakket definiëren, afsluiten of koppelen; een poging via de API levert een autorisatiefout (D-008, D-117). |
+| CL-12 | Een pakket kan niet worden gekoppeld aan een klant van een andere onderneming en een trainer van onderneming A kan geen pakket van onderneming B opvragen (zie XM-01). |
 
 ### 4.2 Intake
 
@@ -266,7 +285,7 @@ Bedrijfsregels:
 - Een uitgevoerde training verwijst naar de schemaversie waarop deze is gebaseerd.
 - Een trainingsregistratie van de klant wordt idempotent verwerkt: een dubbele inzending leidt niet tot een dubbele registratie (zie [MOBILE_APP.md](MOBILE_APP.md) voor het gedrag van de app).
 - De klant mag afwijken van het voorgeschreven aantal sets, herhalingen en gewicht bij het registreren; de afwijking wordt vastgelegd als werkelijk uitgevoerd, het voorschrift blijft ongewijzigd.
-- Een klant wijzigt het schema zelf niet. Het kiezen van een alternatieve oefening door de klant is niet in scope tenzij de trainer die alternatieven heeft vastgelegd; open punt of de klant alternatieven kan kiezen of alleen de trainer (zie hoofdstuk 12).
+- Een klant wijzigt het schema zelf niet. Het kiezen van een alternatieve oefening door de klant is niet in scope tenzij de trainer die alternatieven heeft vastgelegd; open punt of de klant alternatieven kan kiezen of alleen de trainer (zie hoofdstuk 8).
 - De oefeningendatabase is centraal (platformniveau) of eigen aan de onderneming; die verdeling staat in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
 
 Acceptatiecriteria:
@@ -306,7 +325,7 @@ Workflow maaltijdalternatieven:
 
 1. De trainer voegt een alternatief toe aan een maaltijd.
 2. Het systeem vergelijkt het alternatief met de doelwaarde per voedingswaarde (calorieën, eiwitten, koolhydraten, vetten, vezels) met de formule Δ = |A − B| / B × 100, waarbij A de waarde van het alternatief is en B de doelwaarde.
-3. Het alternatief blijft binnen de door de trainer ingestelde toleranties, anders wordt het gemarkeerd als niet conform.
+3. Het alternatief blijft binnen de door de trainer ingestelde toleranties, anders wordt het gemarkeerd als niet conform en kan het niet worden goedgekeurd (D-120).
 4. Alleen na expliciete goedkeuring door de trainer is het alternatief beschikbaar voor de klant.
 
 Bedrijfsregels:
@@ -314,7 +333,7 @@ Bedrijfsregels:
 - Alle voedingswaarden worden berekend vanuit ingrediënten (waarden per 100 gram) en hoeveelheden; recepten berekenen hun waarden uit alle ingrediënten.
 - Voedingswaarden worden opgeslagen met bron, datum en versie. Externe updates van een productdatabase wijzigen een reeds toegewezen schema niet.
 - Een voedingsvoorkeur van de klant is een voorstel en werkt pas na goedkeuring door de trainer. Zolang die ontbreekt, is er geen wijziging van het schema of de opties.
-- Maaltijdalternatieven moeten binnen de ingestelde toleranties blijven en moeten door de trainer zijn goedgekeurd voordat ze voor klanten zichtbaar zijn. Het systeem laat geen goedkeuring toe van een alternatief dat buiten de tolerantie valt, tenzij de trainer die afwijking expliciet vastlegt; of een bewuste afwijking mag, is een open punt (zie hoofdstuk 12).
+- Maaltijdalternatieven moeten binnen de ingestelde toleranties blijven en moeten door de trainer zijn goedgekeurd voordat ze voor klanten zichtbaar zijn. Harde blokkade (D-120): het systeem laat geen goedkeuring toe van een alternatief dat buiten de tolerantie valt, en er is geen overrule. De trainer past de tolerantie of het alternatief aan.
 - De klant kan zelf geen producten aan een schema toevoegen of doelwaarden wijzigen; het voedingsdagboek (wat de klant werkelijk at) staat los van het schema.
 - Ongeautoriseerde voedingswijzigingen worden server-side geblokkeerd.
 - Het gebruik van een externe databron is pas toegestaan na controle van de licentievoorwaarden (commercieel hergebruik, opslag, afbeeldingen, barcodegegevens); de concrete bron wordt voor P4 vastgesteld.
@@ -334,6 +353,7 @@ Acceptatiecriteria:
 | NU-08 | Een klant kan meerdere voedingsschema's tegelijk toegewezen hebben. |
 | NU-09 | Elke voedingswaarde bevat bron, datum en versie. |
 | NU-10 | Voedingsdagboek en waterregistratie worden per klant opgeslagen en zijn alleen zichtbaar voor die klant en de trainer van de onderneming. |
+| NU-11 | Het goedkeuren van een alternatief dat voor minstens één voedingswaarde buiten de ingestelde tolerantie valt, wordt server-side geweigerd, voor elke rol en ook via de API; het alternatief blijft niet-goedgekeurd en dus onzichtbaar voor de klant (D-120). Na aanpassing van de tolerantie of het alternatief is goedkeuring wel mogelijk. |
 
 ### 4.5 Voortgang
 
@@ -343,13 +363,13 @@ Schermen: metingen per klant (tijdlijn en grafieken), meetmomenten vastleggen, v
 
 Bedrijfsregels:
 
-- De trainer bepaalt per klant welke voortgangsinformatie zichtbaar is voor de klant (`progress_visibility`). De standaardinstelling voor een nieuwe klant is een open punt; tot er een beslissing is, geldt "niets zichtbaar" als veilige standaard (aanname, zie hoofdstuk 12).
+- De trainer bepaalt per klant welke voortgangsinformatie zichtbaar is voor de klant (`progress_visibility`). De standaardinstelling voor een nieuwe klant is dat niets zichtbaar is totdat de trainer de zichtbaarheid instelt (D-121).
 - De zichtbaarheid geldt voor alle toegangswegen: app, web en API.
 - Metingen en foto's zijn bijzondere persoonsgegevens; foto's worden privé opgeslagen.
 - Coachnotities (`progress_notes`) zijn niet zichtbaar voor de klant.
 - Metingen worden niet overschreven; een correctie maakt een nieuwe meting of een gemarkeerde correctie, zodat de historie inzichtelijk blijft. De exacte correctieaanpak staat in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
 - Doelen kunnen tussendoelen hebben (`goal_milestones`) en een status.
-- Of klanten zelf metingen en foto's mogen invoeren, is een keuze van de trainer; open punt welke metingen de klant zelf mag toevoegen (zie hoofdstuk 12).
+- Of klanten zelf metingen en foto's mogen invoeren, is een keuze van de trainer; open punt welke metingen de klant zelf mag toevoegen (zie hoofdstuk 8).
 
 Acceptatiecriteria:
 
@@ -362,10 +382,11 @@ Acceptatiecriteria:
 | PR-05 | Coachnotities zijn voor de klant niet zichtbaar. |
 | PR-06 | Historische resultaten zijn per klant inzichtelijk in de tijd (grafiek of tabel) zonder dat eerdere metingen verloren gaan. |
 | PR-07 | Een doel kan tussendoelen en een status bevatten; de voortgang naar het doel is raadpleegbaar. |
+| PR-08 | Een nieuwe klant ziet in app, web en API geen voortgangsinformatie totdat de trainer de zichtbaarheid heeft ingesteld (D-121). |
 
 ### 4.6 Communicatie (Berichten)
 
-Fase P7, Na kern-MVP. Rollen: trainer, klant.
+Fase P8, Na kern-MVP. Rollen: trainer, klant.
 
 Schermen: gesprekkenlijst, gesprek met berichten en bijlagen, meldingsinstellingen (`notification_preferences`).
 
@@ -375,7 +396,7 @@ Bedrijfsregels:
 - Een klant kan alleen gesprekken voeren met de trainer(s) van de eigen onderneming.
 - Realtimebezorging verloopt via WebSocket; bij het ontbreken van een verbinding worden berichten bij het volgende contact afgeleverd.
 - Pushmeldingen en e-mailmeldingen (`notification_templates`, `notification_deliveries`) volgen de instellingen van de gebruiker; belangrijke systeemmeldingen mogen niet volledig worden uitgeschakeld (welke, is een open punt).
-- Voor P6 bestaat de tab Berichten in de app al (vaste tab); het gedrag zolang de communicatiemodule nog niet is opgeleverd, staat in [MOBILE_APP.md](MOBILE_APP.md).
+- De tab Berichten in de klantenapp is verborgen zolang de communicatiemodule niet bestaat of is uitgeschakeld; er is geen lege staat (D-118). Zie [MOBILE_APP.md](MOBILE_APP.md).
 
 Acceptatiecriteria:
 
@@ -399,18 +420,18 @@ Acceptatiecriteria:
 
 ### 4.8 Planning en afspraken
 
-Fase: Open (zie hoofdstuk 12). Status: Open. Rol: trainer plant; klant bekijkt eigen afspraken.
+Fase P2, MVP (D-114). Rol: trainer plant; klant bekijkt eigen afspraken.
 
-Het fundament omschrijft een interne planning voor de trainer en geen openbare boekingsagenda. Het tabelontwerp (`appointments`, `appointment_reminders`) is vastgesteld, maar de roadmap benoemt geen fase voor planning. Aanname in dit document: planning wordt uitgewerkt in P7, samen met communicatie en notificaties (herinneringen verlopen via notificaties). Dit is een open punt dat in [ROADMAP.md](ROADMAP.md) moet worden bevestigd.
+Het fundament omschrijft een interne planning voor de trainer en geen openbare boekingsagenda. Planning en afspraken (`appointments`) zijn onderdeel van de MVP in fase P2 (klantenbeheer). Herinneringen via pushmeldingen (`appointment_reminders`) volgen met de communicatiefase (P8); tot dan worden geen herinneringen verstuurd. Zie [ROADMAP.md](ROADMAP.md).
 
-Schermen: weekoverzicht en lijst voor de trainer, afspraak aanmaken en wijzigen (klant, datum, tijd, duur, locatie of online, notitie), herinneringen instellen. In de klantenapp: een aanvullend scherm "Afspraken" met de eigen aankomende en afgelopen afspraken (alleen-lezen).
+Schermen: weekoverzicht en lijst voor de trainer, afspraak aanmaken en wijzigen (klant, datum, tijd, duur, locatie of online, notitie), vanaf P8 herinneringen instellen. In de klantenapp: een aanvullend scherm "Afspraken" met de eigen aankomende en afgelopen afspraken (alleen-lezen).
 
 Bedrijfsregels:
 
 - Alleen de trainer maakt, wijzigt en annuleert afspraken. Klanten plannen niet zelf en kunnen geen afspraak boeken, verzetten of annuleren via het systeem.
 - Er is geen agenda-functionaliteit voor klanten: geen beschikbaarheidsoverzicht, geen tijdsloten en geen boekingsknop.
 - Een afspraak is gekoppeld aan een klantdossier. De klant ziet alleen eigen afspraken.
-- Herinneringen (`appointment_reminders`) worden als notificatie verstuurd; de timing is instelbaar door de trainer.
+- Herinneringen (`appointment_reminders`) worden vanaf P8 als pushmelding verstuurd; de timing is instelbaar door de trainer.
 - Of de klant een afspraakverzoek of een wijzigingsverzoek kan indienen via de chat, valt buiten de functionaliteit: dat verloopt via gewone berichten.
 
 Acceptatiecriteria:
@@ -421,13 +442,13 @@ Acceptatiecriteria:
 | PL-02 | Er bestaat geen API-route of scherm waarmee een klant een afspraak kan aanmaken, wijzigen of annuleren; een poging via de API levert een autorisatiefout. |
 | PL-03 | Een klant ziet in de app uitsluitend de eigen afspraken, zonder beschikbaarheid van de trainer. |
 | PL-04 | Een afspraak kan niet worden gekoppeld aan een klant van een andere onderneming. |
-| PL-05 | Een ingestelde herinnering leidt op het ingestelde moment tot precies één melding aan de klant. |
+| PL-05 | Vanaf P8: een ingestelde herinnering leidt op het ingestelde moment tot precies één melding aan de klant. |
 
 ### 4.9 Facturatie
 
-Fase P8, MVP. Rollen: trainer en beheerder (volgens rechten). Het ontwerp staat in [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md).
+Fase P7, MVP (D-075). Rollen: trainer en beheerder (volgens rechten). Het ontwerp staat in [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md).
 
-Schermen: factuurlijst en filter op status, factuur opstellen (concept), factuur uitgeven, factuurdetail met PDF, betalingen registreren en toewijzen, creditnota aanmaken, factuurgegevens van de klant (`customer_billing_profiles`), financiële instellingen (nummering, btw, betaalmethoden), boekhoudkoppelingen (na kern-MVP: Moneybird).
+Schermen: factuurlijst en filter op status, factuur opstellen (concept, ook vanuit een aan de klant gekoppeld pakket), factuur uitgeven, factuurdetail met PDF, betalingen registreren en toewijzen, creditnota aanmaken, factuurgegevens van de klant (`customer_billing_profiles`), financiële instellingen (nummering, btw, betaalmethoden), boekhoudkoppelingen (na kern-MVP: Moneybird).
 
 Bedrijfsregels:
 
@@ -437,9 +458,10 @@ Bedrijfsregels:
 - Financiële berekeningen (bedragen, btw) worden uitsluitend in de backend uitgevoerd.
 - Betalingsregistraties zijn idempotent: een dubbele betaalmelding leidt niet tot dubbele verwerking.
 - Een creditnota verwijst naar de oorspronkelijke factuur.
-- Een klant kan facturen inzien via een aanvullend scherm in de app als de trainer die zichtbaar maakt (open punt: standaardzichtbaarheid). Klanten betalen of sluiten via de app niets af; er is geen betaalstroom voor klanten in de MVP (de betaalprovider is een open punt).
+- Factureren kan op basis van een aan de klant gekoppeld pakket (D-117, `client_packages`). Terugkerende facturen zijn een open punt (D-125).
+- Een klant kan facturen inzien via een aanvullend scherm in de app als de trainer die zichtbaar maakt; een nieuwe klant ziet standaard geen facturen (D-121). Klanten betalen of sluiten via de app niets af; er is geen betaalstroom voor klanten in de MVP (de betaalprovider is een open punt, D-102).
 - De uitgeschakelde module Facturatie blokkeert ook de bijbehorende API en gegevens (zie XM-05).
-- Nederlandse btw- en factuurvalidatie wordt voor P8 vastgesteld.
+- Nederlandse btw- en factuurvalidatie wordt voor P7 vastgesteld (D-103).
 
 Acceptatiecriteria:
 
@@ -452,13 +474,14 @@ Acceptatiecriteria:
 | FI-05 | Een gegenereerde factuur-PDF komt inhoudelijk overeen met de vastgelegde factuur en blijft bewaard. |
 | FI-06 | Bedragen en btw zijn in de backend berekend; de frontend toont ze alleen. |
 | FI-07 | Een trainer kan geen factuur van een andere onderneming zien of aanmaken (zie XM-01). |
-| FI-08 | Een klant ziet uitsluitend eigen facturen en alleen wanneer de trainer deze zichtbaar maakt. |
+| FI-08 | Een klant ziet uitsluitend eigen facturen en alleen wanneer de trainer deze zichtbaar maakt; voor een nieuwe klant zijn facturen standaard niet zichtbaar (D-121). |
+| FI-09 | De trainer kan een factuur opstellen op basis van een aan de klant gekoppeld pakket; bedragen worden in de backend berekend. |
 
 ### 4.10 Instellingen
 
 Fase P1, MVP. Rollen: beheerder (alles), trainer (beperkt, volgens rechten).
 
-Schermen: bedrijfsprofiel, huisstijl (logo, kleuren, afbeeldingen; zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)), gebruikers en rollen, modules in- en uitschakelen, financiële instellingen (vanaf P8), tolerantie-instellingen voor voeding (vanaf P4), meldingsinstellingen, integraties.
+Schermen: bedrijfsprofiel, huisstijl (logo, kleuren, afbeeldingen; zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)), gebruikers en rollen, modules in- en uitschakelen, financiële instellingen (vanaf P7), tolerantie-instellingen voor voeding (vanaf P4), meldingsinstellingen, integraties.
 
 Bedrijfsregels:
 
@@ -518,7 +541,7 @@ De trainer moet niet-gebruikte functionaliteit kunnen uitschakelen. De configura
 | XM-08 | Gegevens van een uitgeschakelde module blijven bewaard; na inschakelen is alles weer beschikbaar. |
 | XM-09 | Een module die de SaaS-beheerder niet beschikbaar heeft gesteld, kan niet door de onderneming worden ingeschakeld. |
 
-Bij samenhangende modules (bijvoorbeeld voeding als de module Training uitgeschakeld is) geldt dat afhankelijkheden tussen modules expliciet zijn vastgelegd; het afhankelijkheidsmodel is een open punt (zie hoofdstuk 12).
+Bij samenhangende modules (bijvoorbeeld voeding als de module Training uitgeschakeld is) geldt dat afhankelijkheden tussen modules expliciet zijn vastgelegd; het afhankelijkheidsmodel is een open punt (zie hoofdstuk 8).
 
 ### 5.4 Idempotentie en historie
 
@@ -527,7 +550,7 @@ Bij samenhangende modules (bijvoorbeeld voeding als de module Training uitgescha
 
 ## 6. Klantenapp
 
-De klantenapp is de gedeelde iOS/Android-app (fase P6). De navigatie en het gedrag staan in [MOBILE_APP.md](MOBILE_APP.md); dit hoofdstuk beschrijft de functionele inhoud per scherm. Alle bedrijfslogica draait in de backend; de app toont en verzendt.
+De klantenapp bestaat uit één gedeelde native iOS-app en één gedeelde native Android-app (fase P6, D-080). Beide apps hebben dezelfde functionele scope en dezelfde acceptatiecriteria. De navigatie en het gedrag staan in [MOBILE_APP.md](MOBILE_APP.md); dit hoofdstuk beschrijft de functionele inhoud per scherm. Alle bedrijfslogica draait in de backend; de app toont en verzendt.
 
 | Onderdeel | Inhoud | Fase | Status |
 |---|---|---|---|
@@ -536,18 +559,18 @@ De klantenapp is de gedeelde iOS/Android-app (fase P6). De navigatie en het gedr
 | Training | Toegewezen schema, trainingsuitvoering en registratie, historie | P6 (functie uit P3) | MVP |
 | Voeding | Toegewezen voedingsschema's, maaltijdalternatieven (goedgekeurd), voorkeuren indienen, dagboek, water | P6 (functie uit P4) | MVP |
 | Voortgang | Metingen en foto's die de trainer zichtbaar maakt, eigen invoer waar toegestaan | P6 (functie uit P5) | MVP |
-| Berichten | Gesprekken met de trainer | P7 | Na kern-MVP |
-| Afspraken (aanvullend scherm) | Eigen afspraken, alleen-lezen | Open (zie 4.8) | Open |
+| Berichten | Gesprekken met de trainer. De tab is verborgen zolang de communicatiemodule niet bestaat of is uitgeschakeld (D-118). | P8 | Na kern-MVP |
+| Afspraken (aanvullend scherm) | Eigen afspraken, alleen-lezen (D-114) | P6 (gegevens uit P2, zie 4.8) | MVP |
 | Documenten (aanvullend scherm) | Documenten die de trainer deelt | P6 | MVP |
 | Profiel (aanvullend scherm) | Eigen gegevens, toestemmingen inzien, uitloggen | P6 | MVP |
-| Facturen (aanvullend scherm) | Eigen facturen, indien zichtbaar gemaakt | P8 | MVP waar facturatie MVP is |
+| Facturen (aanvullend scherm) | Eigen facturen, indien zichtbaar gemaakt | P7 | MVP waar facturatie MVP is |
 
 Bedrijfsregels voor de klant:
 
-- De klant sluit geen pakket af en kan geen afspraak inplannen of boeken.
+- De klant sluit nooit zelf een pakket af (D-117) en kan geen afspraak inplannen of boeken; afspraken zijn voor de klant alleen-lezen (D-114).
 - De klant kan een voedingsvoorkeur voorstellen; deze werkt pas na goedkeuring door de trainer.
 - De klant ziet maaltijdalternatieven alleen nadat de trainer ze heeft goedgekeurd en ze binnen de tolerantie vallen.
-- De klant ziet uitsluitend de voortgangsinformatie die de trainer voor die klant zichtbaar heeft gemaakt.
+- De klant ziet uitsluitend de voortgangsinformatie en facturen die de trainer voor die klant zichtbaar heeft gemaakt; een nieuwe klant ziet standaard niets (D-121).
 - Onderdelen van uitgeschakelde modules zijn niet zichtbaar en niet bereikbaar.
 
 Acceptatiecriteria:
@@ -561,6 +584,9 @@ Acceptatiecriteria:
 | AP-05 | De app bevat geen eigen berekeningen van voedingswaarden, tolerantiecontroles of bedragen; die komen uit de API. |
 | AP-06 | Een tenant met uitgeschakelde module toont het bijbehorende onderdeel niet en de API weigert verzoeken. |
 | AP-07 | De app toont het logo en de kleuren van de onderneming na het koppelen van de tenant (zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)). |
+| AP-08 | Zolang de communicatiemodule niet bestaat of voor de onderneming is uitgeschakeld, toont de app geen tab Berichten en ook geen lege staat daarvoor (D-118). |
+| AP-09 | De iOS-app en de Android-app voldoen aan dezelfde acceptatiecriteria in dit hoofdstuk; er is geen functie die slechts op één platform bestaat (D-080). |
+| AP-10 | Een nieuwe klant ziet in de app geen voortgang en geen facturen totdat de trainer de zichtbaarheid heeft ingesteld (D-121). |
 
 ## 7. Koppeling met de verplichte acceptatietests
 
@@ -578,18 +604,14 @@ De verplichte acceptatietests uit het productfundament (hoofdstuk 7.1) sluiten a
 
 | Nr. | Onderwerp | Toelichting en gehanteerde aanname |
 |---|---|---|
-| 1 | Fase van Planning en afspraken | Geen fase in de roadmap. Aanname: P7. Te bevestigen in [ROADMAP.md](ROADMAP.md). |
-| 2 | Fase en inhoud van het trainer-dashboard | Geen fase of inhoud in het fundament. Aanname: basis vanaf P2. |
-| 3 | Berichten-tab vóórdat chat bestaat (P6 voor P7) | De tab is vast, maar chat is na kern-MVP. Het gedrag tot P7 staat in [MOBILE_APP.md](MOBILE_APP.md). |
-| 4 | Facturatie in de Control Plane (SaaS-facturen) | Zelfde module of apart? Zie [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md). |
-| 5 | Welke modules zijn uitschakelbaar en welke afhankelijkheden bestaan er | Identity, Tenants, Access Control en Files zijn waarschijnlijk altijd actief; vast te leggen in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) of [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md). |
-| 6 | Het begrip "pakket" | Het fundament noemt dat klanten geen pakket afsluiten, maar het datamodel kent geen pakketentiteit. Zie ook [PRODUCT_VISION.md](PRODUCT_VISION.md). |
-| 7 | Klantstatusset | Welke statussen bestaan er voor `client_status_history`? |
-| 8 | Standaardzichtbaarheid van voortgang en facturen voor een nieuwe klant | Aanname: niets zichtbaar totdat de trainer dit instelt. |
-| 9 | Mogen klanten zelf metingen en foto's invoeren, en welke | Trainer kiest per klant; welke typen is niet vastgelegd. |
-| 10 | Mag de trainer een alternatief buiten de tolerantie goedkeuren (bewuste afwijking)? | Het fundament zegt dat alternatieven binnen de waarden moeten blijven; of een override bestaat, is niet bepaald. Zie [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md). |
-| 11 | Kiest de klant zelf een alternatieve oefening? | `exercise_alternatives` is in het model; wie ze kiest is niet vastgelegd. |
-| 12 | Planlimieten van abonnementen | Welke limieten bestaan (klanten, opslag, modules)? |
-| 13 | Startsjabloon voor de intake | Inhoud van de intake van Coaching by Gerr moet worden aangeleverd. |
-| 14 | Welke meldingen zijn niet uitschakelbaar | Voor [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) en de communicatiemodule. |
-| 15 | Betaalprovider | Open; bepaalt of en hoe klanten kunnen betalen. Tot dan geen betaalstroom voor klanten. |
+| 1 | Fase en inhoud van het trainer-dashboard (D-115) | Geen fase of inhoud in het fundament. Aanname: basis vanaf P2. |
+| 2 | Facturatie in de Control Plane (SaaS-facturen) | Zelfde module of apart? Zie [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md). |
+| 3 | Welke modules zijn uitschakelbaar en welke afhankelijkheden bestaan er | Identity, Tenants, Access Control en Files zijn waarschijnlijk altijd actief; vast te leggen in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) of [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md). |
+| 4 | Klantstatusset | Welke statussen bestaan er voor `client_status_history`? |
+| 5 | Mogen klanten zelf metingen en foto's invoeren, en welke | Trainer kiest per klant; welke typen is niet vastgelegd. |
+| 6 | Kiest de klant zelf een alternatieve oefening? | `exercise_alternatives` is in het model; wie ze kiest is niet vastgelegd. |
+| 7 | Planlimieten van abonnementen | Welke limieten bestaan (klanten, opslag, modules)? |
+| 8 | Startsjabloon voor de intake | Inhoud van de intake van Coaching by Gerr moet worden aangeleverd. |
+| 9 | Welke meldingen zijn niet uitschakelbaar | Voor [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) en de communicatiemodule. |
+| 10 | Betaalprovider (D-102) | Open; bepaalt of en hoe klanten kunnen betalen. Tot dan geen betaalstroom voor klanten. Uiterlijk vóór P7. |
+| 11 | Terugkerende facturen (D-125) | Mogelijk door pakketten (D-117): automatisch periodiek factureren of handmatig per periode. Uiterlijk vóór P7. |

@@ -1,6 +1,6 @@
 # Financiële architectuur
 
-Dit document beschrijft de eigen facturatiemodule van LivCoach en de koppeling met externe boekhouding. Het is een ontwerp voor fase P8 (facturatie) en P9 (Moneybird). Het gaat over de facturatie van een onderneming aan haar klanten. De facturatie van het platform aan ondernemingen valt hierbuiten en wordt vastgesteld samen met de abonnementsprijzen (D-108).
+Dit document beschrijft de eigen facturatiemodule van LivCoach en de koppeling met externe boekhouding. Het is een ontwerp voor fase P7 (facturatie, vóór communicatie volgens D-075) en P9 (Moneybird). Het gaat over de facturatie van een onderneming aan haar klanten. De facturatie van het platform aan ondernemingen valt hierbuiten en wordt vastgesteld samen met de abonnementsprijzen (D-108).
 
 Bron: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFUNDAMENT.md), hoofdstukken 4.7 en 7.1. De tabellen staan in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §10. Beslissingsnummers verwijzen naar [DECISIONS.md](DECISIONS.md).
 
@@ -143,7 +143,7 @@ Aanvullend:
 
 - Betaalprovider (D-102).
 - Nederlandse btw- en factuureisen, inclusief afrondingsregel (D-103).
-- Terugkerende facturen voor doorlopende begeleiding: niet genoemd in de bron, wel een voor de hand liggende behoefte. Niet bouwen zonder besluit.
+- Terugkerende facturen op basis van pakketten (D-117): automatisch per periode of handmatig. Niet bouwen zonder besluit (D-125).
 - Betalingsherinneringen: vorm en automatisering.
 - Verwerking van een tegoed na creditering van een betaalde factuur.
 - Facturatie van het platform aan ondernemingen (D-108).

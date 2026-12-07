@@ -117,7 +117,7 @@ Verwijderen botst op twee andere regels: de fiscale bewaarplicht voor facturen e
 | Profiel, intake, notities, doelen | Verwijderd. |
 | Metingen, voortgangsfoto's, voedingsdagboek | Verwijderd, inclusief de bestanden in de opslag en hun versies. |
 | Trainingsregistraties en toegewezen schema's | Verwijderd. Ontwikkelregel 7 beschermt tegen onbedoeld verlies, niet tegen een rechtmatig verzoek. |
-| Berichten | Verwijderd of geanonimiseerd; vast te stellen bij P7. |
+| Berichten | Verwijderd of geanonimiseerd; vast te stellen bij P8. |
 | Facturen, creditnota's, betalingen | Bewaard zolang de wettelijke bewaarplicht loopt, afgeschermd van dagelijks gebruik, daarna verwijderd. |
 | Auditlog | Bewaard voor de vastgestelde termijn, met verwijzingen naar de klant vervangen door een neutrale aanduiding. |
 
@@ -160,8 +160,7 @@ Verder:
 ## 12. Open punten
 
 - Bewaartermijnen per soort gegeven (D-112).
-- Ondersteuningstoegang door platformbeheer (D-111).
 - Versleuteling op veldniveau voor de gevoeligste gegevens, bovenop versleutelde opslag: afweging tussen bescherming en doorzoekbaarheid, te maken in P2.
-- Behandeling van berichten bij een verwijderverzoek (P7).
+- Behandeling van berichten bij een verwijderverzoek (P8).
 - Minderjarige klanten.
-- E-mail- en pushleveranciers en waar zij gegevens verwerken (D-110).
+- Concrete e-mail- en pushleveranciers en waar zij gegevens verwerken. E-mail gaat via een EU-dienst met verwerkersovereenkomst (D-082); de dienst zelf is open (D-110).

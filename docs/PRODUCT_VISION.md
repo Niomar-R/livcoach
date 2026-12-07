@@ -40,7 +40,7 @@ De belangrijkste SaaS-keuzes uit het productfundament:
 | Tenantmodel | Multi-tenant, gedeeld PostgreSQL-schema, isolatie via tenant-ID, RLS en server-side autorisatie. |
 | Accounts | Afzonderlijke accounts per onderneming. Een e-mailadres mag bij meerdere ondernemingen voorkomen; de combinatie onderneming plus e-mailadres is uniek. Geen centrale klantidentiteit en geen automatische accountkoppeling tussen ondernemingen. Een account kan niet zelfstandig van onderneming wisselen. |
 | Branding | Eén centraal platformmerk, daarbinnen per onderneming een eigen logo, eigen kleuren en eigen afbeeldingen. Zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). |
-| Mobiele app | Eén gedeelde iOS- en Android-app voor alle ondernemingen. Zie [MOBILE_APP.md](MOBILE_APP.md). |
+| Mobiele apps | Eén gedeelde native iOS-app (Swift) en één gedeelde native Android-app (Kotlin) voor alle ondernemingen (D-080). Zie [MOBILE_APP.md](MOBILE_APP.md). |
 | Modules | Functionaliteit is per onderneming in- en uitschakelbaar. Uitschakelen blokkeert ook de bijbehorende API en gegevens, niet alleen het menu-item. |
 | Facturatie | Volledig eigen facturatiemodule; externe boekhoudpakketten zijn optionele integraties. |
 
@@ -66,8 +66,8 @@ De oorspronkelijke intake van 2 december is opnieuw als uitgangspunt genomen. De
 | Nuance uit de intake | Betekenis voor het product | Uitwerking |
 |---|---|---|
 | Gerr werkt alleen en wil zelf het beheer uitvoeren. | De trainer is ook beheerder van de eigen onderneming. Beheer moet zonder technische kennis of hulp van de SaaS-beheerder kunnen. Meerdere trainers per onderneming is niet nodig voor de MVP. | Instellingen, gebruikers, modules en huisstijl zijn voor de trainer bereikbaar in Trainer Web (module Instellingen). |
-| Klanten kunnen niet zelfstandig een pakket afsluiten; dit gebeurt na persoonlijk contact. | Er is geen aanmeldflow, webwinkel of betaalstroom voor klanten. De trainer maakt het klantdossier aan en nodigt de klant uit. | Klantaccounts ontstaan alleen via uitnodiging door de trainer. Zie FUNCTIONAL_DESIGN.md, module Klantenbeheer. |
-| Klanten mogen niet zelfstandig afspraken inplannen. | Geen boekingsagenda voor klanten; alleen de trainer plant. | Interne planning voor de trainer; klanten zien hun afspraken alleen. |
+| Klanten kunnen niet zelfstandig een pakket afsluiten; dit gebeurt na persoonlijk contact. | Er is geen aanmeldflow, webwinkel of betaalstroom voor klanten. De trainer maakt het klantdossier aan, koppelt een pakket (een entiteit, D-117) en nodigt de klant uit. | Klantaccounts ontstaan alleen via uitnodiging door de trainer. Zie FUNCTIONAL_DESIGN.md, module Klantenbeheer. |
+| Klanten mogen niet zelfstandig afspraken inplannen. | Geen boekingsagenda voor klanten; alleen de trainer plant. | Interne planning voor de trainer in de MVP (P2, D-114); klanten zien hun afspraken alleen-lezen. |
 | Gerr wil geen aparte agenda-functionaliteit voor klanten. | Afspraken zijn in de app een aanvullend scherm, geen hoofdtab en geen agenda met beschikbaarheid. | Zie [MOBILE_APP.md](MOBILE_APP.md). |
 | Voedingsvoorkeuren die klanten invoeren moeten eerst door de trainer worden goedgekeurd. | Een voorkeur van de klant is een voorstel en werkt pas door na goedkeuring. | Goedkeuringsworkflow in module Voeding. |
 | Maaltijdalternatieven moeten binnen vastgestelde voedingswaarden blijven. | Het systeem controleert alternatieven op toleranties en de trainer moet ze goedkeuren voordat klanten ze zien. | Zie [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md). |
@@ -93,10 +93,12 @@ De eerste release moet de belangrijkste dagelijkse werkzaamheden van een trainer
 | Gelijkwaardige maaltijdalternatieven | Verplicht | P4 |
 | Voortgang en metingen | Verplicht | P5 |
 | Voortgangsfoto's | Verplicht | P5 |
-| Gedeelde mobiele app | Verplicht | P6 |
+| Pakketten (trainer definieert en koppelt, D-117) | Verplicht | P2 |
+| Planning en afspraken (alleen trainer, D-114) | Verplicht | P2 |
+| Gedeelde mobiele apps (iOS en Android, native) | Verplicht | P6 |
 | Eigen huisstijl per onderneming | Verplicht | P1 (instellen), P6 (toepassen in app) |
-| Eigen facturatiemodule | Verplicht | P8 |
-| Chat en pushmeldingen | Na kern-MVP | P7 |
+| Eigen facturatiemodule | Verplicht | P7 |
+| Chat en pushmeldingen | Na kern-MVP | P8 |
 | Moneybird-integratie | Na kern-MVP | P9 |
 
 Fasering volgens de roadmap in het productfundament; het faseoverzicht staat in [ROADMAP.md](ROADMAP.md). De fase bij "Eigen huisstijl" is een aanname van dit document (zie Open punten).
@@ -134,7 +136,7 @@ De volgende criteria zijn afgeleid uit het fundament; ze zijn geen aanvullende b
 | Coaching by Gerr kan klanten beheren, schema's opstellen en voortgang volgen zonder hulp van de SaaS-beheerder. | Acceptatiecriteria in FUNCTIONAL_DESIGN.md, modules Klantenbeheer, Training, Voeding, Voortgang. |
 | Een tweede onderneming kan zonder maatwerk worden aangemaakt. | P1-oplevering: twee tenants volledig geïsoleerd. |
 | Een klant kan zelfstandig het programma volgen in de gedeelde app. | P6-oplevering. |
-| Facturen worden correct aangemaakt en beheerd. | P8-oplevering en acceptatietests facturatie. |
+| Facturen worden correct aangemaakt en beheerd. | P7-oplevering en acceptatietests facturatie. |
 | Backups zijn aantoonbaar terug te zetten. | Acceptatietests infrastructuur (P9). |
 
 ## 9. Open punten
@@ -146,6 +148,5 @@ De volgende punten komen uit het productfundament (hoofdstuk 10) of zijn bij het
 | Definitieve productnaam | Open (LivCoach is de werknaam). |
 | Domeinnaam | Open. |
 | Abonnementsprijzen | Voor commerciële lancering. |
-| Betaalprovider | Open. |
+| Betaalprovider | Open (D-102). |
 | Fase waarin "Eigen huisstijl per onderneming" volledig geleverd wordt | Het fundament noemt het als MVP-verplicht zonder fase. Aanname in dit document: instellen in P1 (Instellingen), toepassen in web en mobiel per fase van de betreffende applicatie. |
-| Het begrip "pakket" | Het fundament noemt dat klanten geen pakket zelf afsluiten, maar het datamodel bevat geen pakket- of lidmaatschapsentiteit. Open: wordt een pakket alleen een factuurregel/afspraak buiten het systeem, of een eigen entiteit? Dit document gaat uit van het eerste (geen entiteit) tot een beslissing is genomen. |

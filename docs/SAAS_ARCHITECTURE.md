@@ -8,18 +8,21 @@ Conventie in dit document: wat uit het productfundament (`docs/bron/PRODUCTFUNDA
 
 ### 1.1 Drie applicaties en één backend
 
+De Klantenapp bestaat uit twee native apps: een iOS-app in Swift en een Android-app in Kotlin (D-080). Ze vormen samen één product met één functionele scope.
+
 | Onderdeel | Map | Technologie | Doelgroep | Verantwoordelijkheid |
 |---|---|---|---|---|
 | SaaS Control Plane | `apps/admin` | Next.js + React | Platformbeheerders | Ondernemingen, abonnementen, modules, platforminstellingen, monitoring, audit |
 | Trainer Web | `apps/web` | Next.js + React | Trainers en medewerkers van een onderneming | Dashboard, klanten, trainingen, voeding, voortgang, berichten, planning, facturatie, instellingen |
-| Klantenapp | `apps/mobile` | React Native | Klanten van een onderneming | Home, Training, Voeding, Voortgang, Berichten; aanvullend afspraken, documenten, profiel en facturen |
+| Klantenapp iOS | `apps/ios` | Swift (native) | Klanten van een onderneming | Home, Training, Voeding, Voortgang, Berichten (alleen als de communicatiemodule bestaat en aan staat, D-118); aanvullend afspraken, documenten, profiel en facturen |
+| Klantenapp Android | `apps/android` | Kotlin (native) | Klanten van een onderneming | Zelfde functionele scope en acceptatiecriteria als de iOS-app |
 | Backend | `apps/api` | NestJS + TypeScript | Alle drie de applicaties | API, bedrijfslogica, identity, autorisatie, integraties |
 | Workers | `services/workers` | NestJS-context + BullMQ | Intern | Achtergrondtaken, outbox-relay, imports, PDF-generatie, notificaties |
 
 Vaste uitgangspunten uit het fundament:
 
-- De drie applicaties gebruiken dezelfde REST API. Er komt geen afzonderlijke businesslogica in de mobiele app of in de Next.js-applicaties (ontwikkelregel 5). Financiële berekeningen gebeuren nooit uitsluitend in de frontend (regel 6).
-- Er is één gedeelde iOS- en Android-app voor alle ondernemingen. Tenantkeuze bij login staat uitgewerkt in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md).
+- De drie applicaties gebruiken dezelfde REST API. Er komt geen afzonderlijke businesslogica in de native apps of in de Next.js-applicaties (ontwikkelregel 5). Financiële berekeningen gebeuren nooit uitsluitend in de frontend (regel 6).
+- Er is één gedeelde iOS-app en één gedeelde Android-app voor alle ondernemingen (D-005, D-080). Tenantkeuze bij login staat uitgewerkt in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md).
 - De navigatie in Trainer Web en de beschikbare API's worden per onderneming bepaald door geactiveerde modules en gebruikersrechten. Het uitschakelen van een module verbergt dus niet alleen een menu-item, maar blokkeert ook de bijbehorende endpoints en gegevens (zie paragraaf 4.8).
 - De SaaS-beheerder beheert ondernemingen zonder automatisch toegang tot de inhoud van persoonlijke klantdossiers.
 
@@ -32,7 +35,8 @@ livcoach/
 ├── apps/
 │   ├── admin/          Control Plane (Next.js)
 │   ├── web/            Trainer Web (Next.js)
-│   ├── mobile/         Klantenapp (React Native)
+│   ├── ios/            Klantenapp iOS (Swift)
+│   ├── android/        Klantenapp Android (Kotlin)
 │   └── api/            NestJS-backend
 ├── packages/
 │   ├── shared-types/   Gedeelde types en Zod-schema's
@@ -57,10 +61,11 @@ De Kubernetes-configuratie voor ArgoCD komt in een afzonderlijke deploymentrepos
 
 Voorstellen voor de rol van de pakketten (niet in het fundament uitgewerkt):
 
-- `packages/shared-types`: request- en response-types en Zod-schema's die zowel de backend als de clients gebruiken. De OpenAPI-specificatie van `apps/api` blijft de contractbron.
-- `packages/api-client`: wordt gegenereerd uit de OpenAPI-specificatie, zodat web en mobiel dezelfde getypeerde client gebruiken.
+- `packages/shared-types`: request- en response-types en Zod-schema's die de backend en de TypeScript-applicaties (`apps/web`, `apps/admin`) gebruiken. De OpenAPI-specificatie van `apps/api` blijft de contractbron.
+- `packages/api-client`: wordt gegenereerd uit de OpenAPI-specificatie, zodat de TypeScript-applicaties dezelfde getypeerde client gebruiken. Dit pakket en `packages/shared-types` zijn alleen voor de TypeScript-applicaties en worden niet in de native apps gebruikt.
+- Voor de native apps is de OpenAPI-specificatie het contract: API-clients voor Swift en Kotlin worden daaruit gegenereerd (D-080). De keuze van generatortools is een open punt voor P6 (zie [MOBILE_APP.md](MOBILE_APP.md) hoofdstuk 9).
 - `packages/domain`: pure functies zonder database of netwerk, bijvoorbeeld de voedingsberekeningen uit [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md). De backend en workers gebruiken deze logica. De frontends tonen door de server berekende waarden en berekenen zelf niets dat bindend is.
-- `packages/design-system`: componenten en tokens volgens [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+- `packages/design-system`: tokens (bron) en webcomponenten volgens [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). De tokens worden gegenereerd naar CSS/TypeScript voor web en naar Swift en Kotlin voor de apps (D-080).
 
 ## 2. Modulaire monoliet
 
@@ -191,9 +196,9 @@ Redis wordt gebruikt voor BullMQ, rate limiting, cache (bijvoorbeeld entitlement
 
 ### 4.2 OpenAPI en versiebeheer
 
-- De OpenAPI-specificatie wordt uit de NestJS-code gegenereerd en is de contractbron voor `packages/api-client`. CI controleert dat de specificatie actueel is en breaking changes zichtbaar maakt.
+- De OpenAPI-specificatie wordt uit de NestJS-code gegenereerd en is de contractbron voor `packages/api-client` en voor de gegenereerde Swift- en Kotlin-clients van de native apps. CI controleert dat de specificatie actueel is en breaking changes zichtbaar maakt.
 - Versie in het pad (`/api/v1`). Toevoegingen die achterwaarts compatibel zijn (nieuwe optionele velden, nieuwe endpoints) blijven binnen `v1`. Een breaking change krijgt `v2`, met een overgangsperiode waarin beide bestaan. Een gedeprecieerd endpoint krijgt een waarschuwingsheader.
-- Omdat één gedeelde mobiele app in de winkels staat en gebruikers niet direct updaten, moet de API oudere appversies blijven ondersteunen. Het minimale ondersteuningsbeleid is een open punt (zie Open punten). Voorstel: de client meldt zijn appversie in een header, zodat de server een verplichte update kan afdwingen.
+- Omdat de gedeelde native apps in de winkels staan en gebruikers niet direct updaten, moet de API oudere appversies blijven ondersteunen. Het minimale ondersteuningsbeleid is een open punt (zie Open punten). Voorstel: de client meldt zijn appversie in een header, zodat de server een verplichte update kan afdwingen.
 
 ### 4.3 Validatie
 
@@ -382,5 +387,4 @@ De modulaire monoliet is zo ingericht dat een module later kan worden afgesplits
 8. **Rol van `packages/domain`** en de keuze voor schema's per module in PostgreSQL (paragraaf 1.2 en 10.1).
 9. **Antivirusscan op uploads** en exacte levensduur van ondertekende URL's: te beslissen in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
 10. **Concrete object-storage-oplossing** (P0/P1) en Redis-persistentie: zie [DECISIONS.md](DECISIONS.md) en [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
-11. **Navigatie van de Klantenapp** vermeldt afspraken en facturen als aanvullende schermen terwijl chat na de kern-MVP komt; zie [MOBILE_APP.md](MOBILE_APP.md) en [ROADMAP.md](ROADMAP.md).
-12. **Entitlement per onderneming versus uitschakeling door de trainer**: de combinatie is een voorstel (paragraaf 4.8).
+11. **Entitlement per onderneming versus uitschakeling door de trainer**: de combinatie is een voorstel (paragraaf 4.8).

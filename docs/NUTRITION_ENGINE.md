@@ -201,7 +201,7 @@ Een alternatief is voor de klant onzichtbaar tot de trainer het heeft goedgekeur
 Regels:
 
 - Goedkeuren vereist het recht daartoe (zie [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md)) en een beoordeling waarin alle vijf stoffen binnen tolerantie vallen. Een klant kan nooit een alternatief goedkeuren of de status wijzigen.
-- Voorstel: een alternatief buiten de toleranties kan niet worden goedgekeurd; de trainer kan wel de tolerantie bewust verruimen (dat wordt vastgelegd in het auditspoor) of het alternatief aanpassen. Een handmatige overschrijving ("toch goedkeuren") met reden is een alternatief; de keuze tussen die twee is een open punt. Het acceptatiecriterium "alternatieven voldoen aan ingestelde toleranties" vereist de strengere variant, tenzij de opdrachtgever anders beslist.
+- Harde blokkade (D-120): een alternatief buiten de ingestelde tolerantie kan niet worden goedgekeurd, voor geen enkele rol. Er is geen overschrijving ("toch goedkeuren"), ook niet met reden. De trainer past de tolerantie aan (dat wordt vastgelegd in het auditspoor) of past het alternatief aan en laat het daarna opnieuw beoordelen. De blokkade wordt server-side afgedwongen; een goedkeuringsverzoek via de API voor een niet-conform alternatief wordt geweigerd.
 - Goedkeuring wordt vastgelegd met goedkeurder, tijdstip, de gebruikte toleranties en de beoordeling (A, B, Δ) in het auditspoor.
 - De klant kiest uitsluitend uit goedgekeurde alternatieven. De server filtert op status; de frontend verbergt alleen.
 
@@ -375,10 +375,11 @@ Doelwaarde B = 400 kcal, 30 g eiwit, 45 g koolhydraten, 10 g vet, 6 g vezels. To
 | N2.7 | B vezels = 0, A vezels = 1,0 g, geen absolute tolerantie | Voldoet niet; geen deling-door-nul-fout, geen `NaN` of `Infinity` |
 | N2.8 | B vezels = 0, A vezels = 1,0 g, absolute tolerantie 0,5 g | Voldoet niet; bij absolute tolerantie 1,0 g voldoet het (inclusief) |
 | N2.9 | Tolerantie wijzigen naar 20 % voor vezels | A1 voldoet nu; beoordeling vermeldt de gebruikte tolerantie; wijziging staat in het auditspoor |
-| N2.10 | Trainer probeert een alternatief te laten goedkeuren dat niet voldoet | Geblokkeerd (met de strengere variant van 5.6) |
+| N2.10 | Trainer probeert een alternatief te laten goedkeuren dat niet voldoet | Geblokkeerd (harde blokkade, D-120; geen overschrijving mogelijk) |
 | N2.11 | Klant raadpleegt alternatieven | Ziet alleen `approved`; een alternatief in `draft`, `rejected`, `needs_review` of `withdrawn` is niet te zien, ook niet bij een rechtstreeks verzoek op het identifier |
 | N2.12 | Goedgekeurd alternatief A2 en ingrediënt banaan wijzigt van 90 naar 130 kcal (100 g in A2) | A2 wordt 444 kcal, Δ = 11 % > 5 %; status `needs_review`; trainer gemeld; toegewezen schema blijft 404 kcal |
 | N2.13 | Zelfde wijziging naar 95 kcal | A2 wordt 409 kcal, Δ = 2,25 %; status blijft `approved`; wijziging vastgelegd |
+| N2.14 | Goedkeuringsverzoek via de API voor een niet-conform alternatief, ook met een reden of een extra parameter bedoeld als overschrijving | Geweigerd met een foutmelding; status blijft ongewijzigd; geen goedkeuring in het auditspoor; het alternatief blijft onzichtbaar voor de klant (D-120) |
 
 ### 9.3 Ongeautoriseerde voedingswijzigingen worden geblokkeerd
 
@@ -413,14 +414,13 @@ Doelwaarde B = 400 kcal, 30 g eiwit, 45 g koolhydraten, 10 g vet, 6 g vezels. To
 2. **Afbakening P4 en P9 voor externe bronnen**: het fundament noemt in hoofdstuk 7 voor P4 de "voedingsdatabase" en voor P9 "externe databronnen", en hoofdstuk 8 stelt "uitgebreide externe productdatabase" uit als voedingsuitbreiding, terwijl hoofdstuk 10 de concrete bron voor P4 vraagt. Voorstel: P4 bouwt alle drie de lagen, de adapter en één concrete bron; uitgebreidere bronnen en barcodes volgen later. Zie [ROADMAP.md](ROADMAP.md).
 3. **Standaardtoleranties** en het gedrag bij een niet-ingestelde tolerantie (5.3): niet in het fundament vastgesteld.
 4. **Hoe B (de doelwaarde) wordt vastgelegd** (5.1) en waar de velden voor doelwaarden en toleranties staan (hoofdstuk 4.4 heeft ze niet).
-5. **Goedkeuring buiten tolerantie**: harde blokkade (aanbevolen) of overschrijving met reden (5.6).
-6. **B = 0 met absolute tolerantie**: ondersteunen of altijd afwijzen (5.4).
-7. **Planversies voor voeding**: hoofdstuk 4.4 kent geen tabel zoals `workout_plan_versions`; het mechanisme van 6.3 vereist een planversie of gelijkwaardige kolommen in [DATABASE_DESIGN.md](DATABASE_DESIGN.md). Versiekolommen op `food_item_nutrients` en `tenant_food_items` idem.
-8. **`food_ingredients`**: de betekenis (samenstellingsdeclaratie van een product, versus ingrediëntregel van een recept) is in het fundament niet uitgewerkt; hier aangenomen als de samenstellingsdeclaratie van een product. Bevestigen in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
-9. **Eén tabel `recipes` voor laag 1 en laag 3** (2.2): modelleringskeuze in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
-10. **Opbrengstfactor en geneste recepten** (3.3): niet in het fundament; beslissen bij P4.
-11. **Weergaveprecisie en afrondingsmethode** (paragraaf 4): voorstellen.
-12. **Allergenencontrole**: moet de engine een waarschuwing of blokkade tonen op basis van `food_allergens` en klantvoorkeuren, en welke aansprakelijkheidsgrenzen zijn nodig (7.3).
-13. **Ingrediëntwijziging bij goedgekeurd alternatief binnen tolerantie**: blijft goedgekeurd (voorstel) of altijd opnieuw goedkeuren (5.7).
-14. **Rechten voor goedkeuring** (welke rol mag alternatieven en voorkeuren goedkeuren) en het auditspoor: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) en [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
-15. **Beheer van laag 1**: wie keurt producten en recepten in de centrale database goed (de platformbeheerder, een redacteursrol) en hoe; het fundament zegt "goedgekeurd" zonder het proces te beschrijven.
+5. **B = 0 met absolute tolerantie**: ondersteunen of altijd afwijzen (5.4).
+6. **Planversies voor voeding**: hoofdstuk 4.4 kent geen tabel zoals `workout_plan_versions`; het mechanisme van 6.3 vereist een planversie of gelijkwaardige kolommen in [DATABASE_DESIGN.md](DATABASE_DESIGN.md). Versiekolommen op `food_item_nutrients` en `tenant_food_items` idem.
+7. **`food_ingredients`**: de betekenis (samenstellingsdeclaratie van een product, versus ingrediëntregel van een recept) is in het fundament niet uitgewerkt; hier aangenomen als de samenstellingsdeclaratie van een product. Bevestigen in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+8. **Eén tabel `recipes` voor laag 1 en laag 3** (2.2): modelleringskeuze in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+9. **Opbrengstfactor en geneste recepten** (3.3): niet in het fundament; beslissen bij P4.
+10. **Weergaveprecisie en afrondingsmethode** (paragraaf 4): voorstellen.
+11. **Allergenencontrole**: moet de engine een waarschuwing of blokkade tonen op basis van `food_allergens` en klantvoorkeuren, en welke aansprakelijkheidsgrenzen zijn nodig (7.3).
+12. **Ingrediëntwijziging bij goedgekeurd alternatief binnen tolerantie**: blijft goedgekeurd (voorstel) of altijd opnieuw goedkeuren (5.7).
+13. **Rechten voor goedkeuring** (welke rol mag alternatieven en voorkeuren goedkeuren) en het auditspoor: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) en [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
+14. **Beheer van laag 1**: wie keurt producten en recepten in de centrale database goed (de platformbeheerder, een redacteursrol) en hoe; het fundament zegt "goedgekeurd" zonder het proces te beschrijven.

@@ -44,7 +44,7 @@ Bron van de vastgestelde beslissingen: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFU
 | D-023 | ORM | Prisma. |
 | D-024 | API | Centrale REST API onder `/api/v1` met OpenAPI, centrale validatie, autorisatie per endpoint, tenant-scoping, rate limiting, gestructureerde fouten en idempotency voor financiële en synchronisatieacties. |
 | D-025 | Webfrontend | Next.js + React. |
-| D-026 | Mobiel | React Native, één codebase. Geen businesslogica in de app. |
+| D-026 | Mobiel | ~~React Native, één codebase.~~ **Vervangen door D-080** (volledig native). Geen businesslogica in de app blijft gelden. |
 | D-027 | Authenticatie | Eigen tenant-scoped identity. Geen externe identiteitsdienst, geen Supabase. |
 | D-028 | Autorisatie | RBAC + tenant policies. |
 | D-029 | Cache en taken | Redis en BullMQ. |
@@ -59,9 +59,12 @@ Bron van de vastgestelde beslissingen: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFU
 | D-038 | Voedingsdatabase | Hybride, drie lagen: eigen centrale database, externe bronnen, ondernemingseigen gegevens. |
 | D-039 | Ontwikkelregels | De tien regels uit hoofdstuk 9.1 van de bron gelden voor alle ontwikkeling. Ze staan in [`CLAUDE.md`](../CLAUDE.md). |
 
+
 ## 3. Vastgesteld tijdens P0
 
-Bevestigd door de opdrachtgever op 7 december 2026.
+Bevestigd door de opdrachtgever op 7 december 2026. Waar een voorstel ongewijzigd is aangenomen, staat de uitwerking in het genoemde document.
+
+### 3.1 Projectopzet
 
 | Nr | Onderwerp | Beslissing |
 |---|---|---|
@@ -71,64 +74,101 @@ Bevestigd door de opdrachtgever op 7 december 2026.
 | D-053 | Monorepo-tooling | pnpm workspaces + Turborepo. |
 | D-054 | Deploymentrepository in P0 | Alleen ontwerpen in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). Niet aanmaken, geen wijzigingen in bestaande deploymentrepo's of clusters. |
 
-## 4. Voorstellen
+### 3.2 Identiteit en toegang
 
-De bron laat deze punten open. Ze zijn in P0 uitgewerkt omdat latere fases erop bouwen. Elk voorstel wacht op bevestiging.
+| Nr | Onderwerp | Beslissing | Uitgewerkt in |
+|---|---|---|---|
+| D-060 | Tenantkeuze bij login | Uitnodigingslink legt de onderneming vast op het apparaat; een aparte ondernemingscode (`tenants.login_code`) is de terugval. Geen opzoekfunctie per e-mailadres. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §3 |
+| D-061 | Platformbeheerders | Eigen tabel en eigen sessies, gescheiden van `users`. Aparte databaserol zonder rechten op dossiertabellen. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §8 |
+| D-066 | Sessies | Kortlevend toegangstoken plus roterend verversingstoken, server-side intrekbaar via `user_sessions`. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §5 |
+| D-067 | Wachtwoordopslag | Argon2id. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §4 |
+| D-068 | Klantaccounts | Alleen via uitnodiging door de trainer. Geen zelfregistratie. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §6 |
+| D-069 | Tweestapsverificatie | Verplicht voor platformbeheerders; beschikbaar voor eigenaren en trainers. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §4 |
+| D-081 | Adres van Trainer Web | Een subdomein per onderneming, bijvoorbeeld `gerr.<platformdomein>`. Vraagt wildcard-DNS en een wildcard-certificaat. De domeinnaam zelf blijft open (D-101). | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §3 |
+| D-111 | Ondersteuningstoegang | **Nooit.** Een platformbeheerder krijgt ook niet tijdelijk toegang tot een klantdossier. Ondersteuning op inhoud loopt via de onderneming. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §8 |
 
-| Nr | Onderwerp | Voorstel | Uitgewerkt in | Uiterlijk |
-|---|---|---|---|---|
-| D-060 | Tenantkeuze bij login | Uitnodigingslink legt de onderneming vast op het apparaat; ondernemingscode als terugval. Web gebruikt een pad of subdomein per onderneming. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §3 | P1 |
-| D-061 | Platformbeheerders | Eigen tabel en eigen sessies, gescheiden van `users`. Aparte databaserol zonder rechten op dossiertabellen. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §8 | P1 |
-| D-062 | RLS-mechanisme | Applicatie verbindt met een niet-eigenaar rol zonder `BYPASSRLS`; tenant per transactie via `set_config('app.tenant_id', …, true)`; policies als ruwe SQL in migraties; `FORCE ROW LEVEL SECURITY`. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3 | P1 |
-| D-063 | Samengestelde sleutels | Tenanttabellen krijgen `UNIQUE (tenant_id, id)`; verwijzingen tussen tenanttabellen gebruiken `(tenant_id, …_id)` zodat een rij nooit naar een andere onderneming kan wijzen. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §2 | P1 |
-| D-064 | Primaire sleutels | UUID versie 7. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §2 | P1 |
-| D-065 | Gemengde tabellen | Bibliotheektabellen (oefeningen, recepten, meettypen) hebben een optionele `tenant_id`: leeg betekent platformbreed en alleen-lezen voor ondernemingen. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.4 | P3 |
-| D-066 | Sessies | Kortlevend toegangstoken plus roterend verversingstoken, server-side intrekbaar via `user_sessions`. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §5 | P1 |
-| D-067 | Wachtwoordopslag | Argon2id. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §4 | P1 |
-| D-068 | Klantaccounts | Alleen via uitnodiging door de trainer. Geen zelfregistratie. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §6 | P1 |
-| D-069 | Tweestapsverificatie | Verplicht voor platformbeheerders; beschikbaar voor eigenaren en trainers. | [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §4 | P1 |
-| D-070 | Geldbedragen | Gehele getallen in centen plus valutacode; btw-tarief en bedragen worden per factuurregel vastgelegd. | [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md) | P8 |
-| D-071 | Factuurnummering | Doorlopend per onderneming en reeks, toegekend bij definitieve uitgifte onder een rijvergrendeling. | [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md) | P8 |
-| D-072 | Aanvullende tabellen | `platform_admins`, `platform_admin_sessions`, `role_permissions`, `tenant_invitations`, `idempotency_keys`, `outbox_events`. Ze ontbreken in de bron maar zijn nodig voor D-061, D-028, D-068 en D-024. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §4 | P1 |
-| D-073 | Betrouwbare events | Outbox-patroon voor events die buiten de transactie effect hebben. | [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) | P1 |
-| D-074 | Versies voedingsschema's | Onveranderlijke waardeversies per product, een onveranderlijke planversie per toewijzing en vastgelegde totalen als controle. Vraagt twee tabellen die niet in de bron staan: `nutrition_plan_versions` en `tenant_food_item_nutrients`. | [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md) | P4 |
-| D-075 | Volgorde roadmap | Facturatie is MVP-verplicht maar staat na communicatie. Zie het voorstel in [ROADMAP.md](ROADMAP.md). De volgorde uit de bron geldt tot hierover is beslist. | [ROADMAP.md](ROADMAP.md) | P6 |
-| D-076 | CI-runners | GitHub-hosted runners in P0. Een self-hosted runner vraagt een wijziging in de deploymentrepository en volgt pas op verzoek. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) | P9 |
-| D-077 | Productiecluster | Productie draait niet op de huidige gedeelde OVH-node zolang netwerkpolicies niet afdwingbaar zijn en off-site backup ontbreekt. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) | P9 |
-| D-078 | Geheimen | External Secrets Operator + Vault in het cluster, SOPS + age alleen voor Talos-bestanden, gelijk aan de bestaande werkwijze. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) | P9 |
+### 3.3 Database
+
+| Nr | Onderwerp | Beslissing | Uitgewerkt in |
+|---|---|---|---|
+| D-062 | RLS-mechanisme | Applicatie verbindt met een niet-eigenaar rol zonder `BYPASSRLS`; tenant per transactie via `set_config('app.tenant_id', …, true)`; policies als ruwe SQL in migraties; `FORCE ROW LEVEL SECURITY`. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3 |
+| D-063 | Samengestelde sleutels | Tenanttabellen krijgen `UNIQUE (tenant_id, id)`; verwijzingen tussen tenanttabellen gebruiken `(tenant_id, …_id)` zodat een rij nooit naar een andere onderneming kan wijzen. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §2 |
+| D-064 | Primaire sleutels | UUID versie 7. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §2 |
+| D-065 | Gemengde tabellen | Bibliotheektabellen (oefeningen, recepten, meettypen) hebben een optionele `tenant_id`: leeg betekent platformbreed en alleen-lezen voor ondernemingen. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.4 |
+| D-072 | Aanvullende tabellen | `platform_admins`, `platform_admin_sessions`, `role_permissions`, `tenant_invitations`, `idempotency_keys`, `outbox_events`. | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §4 |
+| D-073 | Betrouwbare events | Outbox-patroon voor events die buiten de transactie effect hebben. | [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) |
+| D-074 | Versies voedingsschema's | Onveranderlijke waardeversies per product, een onveranderlijke planversie per toewijzing en vastgelegde totalen als controle. Tabellen `nutrition_plan_versions` en `tenant_food_item_nutrients`. | [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md) §6 |
+
+### 3.4 Functionaliteit
+
+| Nr | Onderwerp | Beslissing | Uitgewerkt in |
+|---|---|---|---|
+| D-114 | Planning en afspraken | **In de MVP, fase P2** (klantenbeheer). Alleen de trainer maakt en wijzigt afspraken; de klant ziet ze alleen-lezen (D-008 blijft gelden). Herinneringen via pushmeldingen volgen met de communicatiefase. | [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md), [ROADMAP.md](ROADMAP.md) |
+| D-117 | Pakketten | **Pakket wordt een entiteit.** De trainer definieert pakketten (naam, prijs, looptijd, omschrijving) en koppelt ze aan klanten. Een klant sluit nooit zelf een pakket af (D-008). Definiëren en koppelen in P2; factureren op basis van een pakket in de facturatiefase. Terugkerende facturen zijn daarmee mogelijk, maar vragen een eigen besluit (D-125). | [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §5 |
+| D-118 | Tab Berichten | **Verborgen** zolang de communicatiemodule niet bestaat of is uitgeschakeld. De app toont geen tab zonder functie. | [MOBILE_APP.md](MOBILE_APP.md) |
+| D-120 | Afwijken van toleranties | **Harde blokkade.** Een maaltijdalternatief buiten de ingestelde tolerantie kan niet worden goedgekeurd. De trainer past de tolerantie of het alternatief aan. | [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md) |
+| D-121 | Standaardzichtbaarheid | **Niets.** Een nieuwe klant ziet geen voortgang en geen facturen totdat de trainer de zichtbaarheid instelt. | [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md) |
+| D-075 | Volgorde roadmap | **Facturatie vóór communicatie.** P7 wordt Facturatie, P8 wordt Communicatie. Wijkt af van de bron. | [ROADMAP.md](ROADMAP.md) |
+
+### 3.5 Mobiel
+
+| Nr | Onderwerp | Beslissing | Uitgewerkt in |
+|---|---|---|---|
+| D-080 | Mobiele apps | **Volledig native: Swift (iOS) en Kotlin (Android)**, in deze monorepo onder `apps/ios` en `apps/android`. Vervangt D-026 en D-109. Gevolgen: twee codebases voor mobiel; de TypeScript-pakketten `packages/shared-types` en `packages/api-client` zijn niet bruikbaar in de apps. API-clients voor Swift en Kotlin worden gegenereerd uit de OpenAPI-specificatie; design tokens worden vanuit `packages/design-system` gegenereerd naar Swift en Kotlin. Er blijft één app per platform voor alle ondernemingen (D-005) en geen businesslogica in de apps. | [MOBILE_APP.md](MOBILE_APP.md) |
+| D-126 | Tenantkleuren in de apps | **De API levert de afgeleide tokens** (kleurtinten, contrastkeuze) kant-en-klaar. De afleiding bestaat alleen in de backend, met `packages/design-system` als enige implementatie. De apps rekenen niets af en cachen de tokens per onderneming. | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
+| D-127 | Tabs bij uitgeschakelde modules | Elke tab van een uitgeschakelde module **verdwijnt en de overige tabs schuiven op**, gelijk aan D-118. De API weigert de module hoe dan ook (D-010). | [MOBILE_APP.md](MOBILE_APP.md) |
+
+### 3.6 Financiën
+
+| Nr | Onderwerp | Beslissing | Uitgewerkt in |
+|---|---|---|---|
+| D-070 | Geldbedragen | Gehele getallen in centen plus valutacode; btw-tarief en bedragen worden per factuurregel vastgelegd. | [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md) §5 |
+| D-071 | Factuurnummering | Doorlopend per onderneming en reeks, toegekend bij definitieve uitgifte onder een rijvergrendeling. | [FINANCE_ARCHITECTURE.md](FINANCE_ARCHITECTURE.md) §4 |
+
+### 3.7 Infrastructuur en diensten
+
+| Nr | Onderwerp | Beslissing | Uitgewerkt in |
+|---|---|---|---|
+| D-076 | CI-runners | GitHub-hosted runners. Een self-hosted runner vraagt een wijziging in de deploymentrepository en volgt pas op verzoek. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §14 |
+| D-077 | Productiecluster | **Eigen Talos-cluster voor LivCoach-productie**, met Cilium, afdwingbare netwerkpolicies en off-site backup. Niet op de gedeelde OVH-node. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §2 |
+| D-078 | Geheimen | External Secrets Operator + Vault in het cluster, SOPS + age alleen voor Talos-bestanden, gelijk aan de bestaande werkwijze. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §9 |
+| D-082 | E-mail | Een externe transactionele maildienst met verwerking in de EU en een verwerkersovereenkomst, achter een adapter. De concrete dienst blijft open (D-110). | [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) |
+
+## 4. Vervangen
+
+| Nr | Was | Vervangen door |
+|---|---|---|
+| D-026 | React Native, één codebase | D-080 |
+| D-109 | Open: Expo of bare React Native | D-080 |
 
 ## 5. Open
 
 | Nr | Onderwerp | Toelichting | Uiterlijk |
 |---|---|---|---|
-| D-100 | Definitieve productnaam | Werknaam LivCoach (D-050). Hernoemen raakt package-scope, namespaces, app-identifiers en domein. | Vóór P6 (app-identifiers zijn na publicatie niet meer te wijzigen) |
-| D-101 | Domeinnaam | Bepaalt ook de vorm van tenant-URL's (D-060). | P1 |
-| D-102 | Betaalprovider | Bepaalt de invulling van `payment_methods` en de webhookverwerking. | P8 |
-| D-103 | Nederlandse btw- en factuurvalidatie | Wettelijke factuureisen, btw-tarieven, KOR, bewaarplicht. | P8 |
+| D-100 | Definitieve productnaam | Werknaam LivCoach (D-050). Hernoemen raakt package-scope, namespaces, bundle-identifiers en domein. | Vóór P6 (bundle-identifiers zijn na publicatie niet meer te wijzigen) |
+| D-101 | Domeinnaam | De vorm van tenant-adressen staat vast (D-081); de naam niet. | P1 |
+| D-102 | Betaalprovider | Bepaalt de invulling van `payment_methods` en de webhookverwerking. | P7 |
+| D-103 | Nederlandse btw- en factuurvalidatie | Wettelijke factuureisen, btw-tarieven, KOR, bewaarplicht. | P7 |
 | D-104 | Externe voedingsdatabron | Licentie moet commercieel hergebruik, opslag, afbeeldingen en barcodes toestaan. | P4 |
-| D-105 | Object-storage-oplossing | S3-compatible en self-hosted staat vast (D-030); het concrete product niet. Zie de afweging in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). | P1 |
+| D-105 | Object-storage-oplossing | S3-compatible en self-hosted staat vast (D-030). Kandidaten geverifieerd op 7 december 2026. Voorstel: **SeaweedFS** (Apache 2.0, versiebeheer, versleuteling met Vault). Garage valt af op versiebeheer, MinIO community op onderhoud, Ceph op beheerlast. Zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §8. | Vóór P2 |
 | D-106 | Database-HA | Enkelvoudige instantie met PITR of een replicatieopstelling. | Vóór productie |
-| D-107 | Publicatieaccounts iOS en Android | Op naam van het platform, niet van een onderneming. | P6 |
+| D-107 | Publicatieaccounts iOS en Android | Apple Developer- en Google Play-account op naam van het platform, niet van een onderneming. | P6 |
 | D-108 | Abonnementsprijzen | Vulling van `subscription_plans`. | Vóór commerciële lancering |
-| D-109 | Expo of bare React Native | Afweging in [MOBILE_APP.md](MOBILE_APP.md). | P6 |
-| D-110 | E-maildienst | Nodig voor uitnodigingen en wachtwoordherstel. Self-hosted of externe verzender. | P1 |
-| D-111 | Ondersteuningstoegang | Of en hoe een platformbeheerder tijdelijk in een dossier mag kijken, met toestemming van de onderneming. Zonder besluit bestaat deze toegang niet. | Vóór productie |
+| D-110 | E-maildienst | Soort staat vast (D-082); de concrete dienst niet. | P1 |
 | D-112 | Bewaartermijnen | Per gegevenssoort, inclusief de fiscale bewaarplicht voor facturen tegenover verwijderverzoeken. Zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). | Vóór productie |
 | D-113 | Meerdere trainers per onderneming | Uitgesteld als functionaliteit (D-018). Het rollenmodel houdt er rekening mee; de zichtbaarheid van klanten tussen trainers is niet uitgewerkt. | Business-uitbreiding |
-| D-114 | Fase van Planning en afspraken | De bron heeft tabellen en een menu-item, maar geen fase. Aanname in [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md): P7. | P6 |
 | D-115 | Trainer-dashboard | Geen inhoud of fase in de bron. Aanname: eenvoudige basis vanaf P2. | P2 |
 | D-116 | Fase van de huisstijl | MVP-verplicht, geen fase in de bron. Aanname: instellen in P1, toepassen in web en app in de fase die het scherm bouwt. | P1 |
-| D-117 | Pakketten | De intake spreekt over pakketten die klanten niet zelf afsluiten; het datamodel kent geen pakket of lidmaatschap. Zonder besluit is een pakket geen entiteit en alleen een factuurregel. | P8 |
-| D-118 | Tab Berichten vóór P7 | De app heeft vijf vaste tabs, maar chat volgt na de kern-MVP. Aanname: de tab toont een lege staat tot P7. | P6 |
 | D-119 | Tenantkleuren | De bron noemt "kleuren", het datamodel alleen `primary_color`. Aanname in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md): primaire kleur verplicht, accentkleur optioneel. | P1 |
-| D-120 | Afwijken van toleranties | Of een trainer een maaltijdalternatief buiten de ingestelde tolerantie bewust mag goedkeuren. Zonder besluit: nee. | P4 |
-| D-121 | Standaardzichtbaarheid | Wat een nieuwe klant ziet van voortgang en facturen voordat de trainer iets instelt. Aanname: niets. | P5 |
-| D-122 | Afbakening voedingsbron | De bron noemt de voedingsdatabase in P4, externe databronnen in P9 en een uitgebreide productdatabase als latere uitbreiding. Voorstel in [ROADMAP.md](ROADMAP.md): P4 bouwt de drie lagen, de adapter en één bron. | P4 |
-| D-123 | Betekenis van "kern-MVP" | De bron gebruikt de term zonder definitie; hij bepaalt wat vóór de eerste ingebruikname af moet zijn. Hangt samen met D-075. | P6 |
+| D-122 | Afbakening voedingsbron | Voorstel in [ROADMAP.md](ROADMAP.md): P4 bouwt de drie lagen, de adapter en één bron. | P4 |
+| D-123 | Betekenis van "kern-MVP" | De bron gebruikt de term zonder definitie; hij bepaalt wat vóór de eerste ingebruikname af moet zijn. | P6 |
 | D-124 | Eigenaar van gedeelde tabellen | Welke backendmodule eigenaar is van `audit_logs`, `security_events`, `data_export_jobs` en `data_deletion_jobs`. Voorstel in [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md). | P1 |
+| D-125 | Terugkerende facturen | Mogelijk gemaakt door pakketten (D-117). Automatisch periodiek factureren of handmatig per periode. | P7 |
 
 ## 6. Wijzigingslog
 
 | Datum | Wijziging |
 |---|---|
 | 2026-12-07 | Register aangemaakt in P0. D-001 tot en met D-039 overgenomen uit de bron. D-050 tot en met D-054 bevestigd. D-060 tot en met D-078 als voorstel vastgelegd. |
+| 2026-12-07 | Opdrachtgever heeft beslist: D-060 tot en met D-078 vastgesteld; D-075 als facturatie vóór communicatie. Nieuw: D-080 (volledig native apps, vervangt D-026 en D-109), D-081 (subdomein), D-082 (EU-maildienst). Besloten uit open punten: D-111 (nooit), D-114 (planning in P2), D-117 (pakketentiteit), D-118 (tab verbergen), D-120 (harde blokkade), D-121 (niets zichtbaar). D-105 wordt eerst onderzocht. Nieuw open punt D-125. |
+| 2026-12-07 | D-105 onderzocht: voorstel SeaweedFS, nog niet vastgesteld. D-126 (API levert afgeleide tenanttokens) en D-127 (tabs van uitgeschakelde modules verdwijnen) vastgesteld. |

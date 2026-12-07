@@ -27,7 +27,7 @@ Stoppen van de infrastructuur: `docker compose -f infrastructure/docker/docker-c
 
 ## Indeling
 
-- `apps/`: api (NestJS), web en admin (Next.js), mobile (placeholder, volgt in P6)
+- `apps/`: api (NestJS), web en admin (Next.js), ios en android (native placeholders, volgen in P6)
 - `packages/`: shared-types, api-client, domain, design-system
 - `services/workers`: BullMQ-workers
 - `database/`: Prisma-configuratie, migraties en seeds

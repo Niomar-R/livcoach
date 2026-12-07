@@ -30,7 +30,7 @@ Daaruit volgen de voorwaarden voor productie (D-077). Productie gaat niet open v
 
 Ontwikkeling en staging mogen wel op de bestaande omgeving draaien, zolang daar geen echte klantgegevens staan.
 
-Of productie een eigen cluster krijgt of een afgeschermd deel van een bestaand cluster, is een keuze voor P9. Een eigen cluster is de aanbeveling: het maakt de scheiding eenvoudig aan te tonen en haalt de afhankelijkheid van een gedeelde node weg.
+Productie krijgt een eigen Talos-cluster, alleen voor LivCoach (D-077). Dat maakt de scheiding eenvoudig aan te tonen en haalt de afhankelijkheid van een gedeelde node weg. Het cluster krijgt vanaf de start Cilium met afdwingbare netwerkpolicies en off-site backup. Opbouw hoort bij P9 en gebeurt alleen op uitdrukkelijk verzoek.
 
 ## 3. Opbouw
 
@@ -121,16 +121,18 @@ Eisen:
 | Beheersbaar op kleine schaal | Eén tot enkele nodes. |
 | Repliceerbaar of te back-uppen naar een off-site locatie | Harde productievoorwaarde. |
 
-Kandidaten. De eigenschappen in deze tabel zijn een eerste inschatting en moeten vóór de keuze worden nagegaan in de actuele documentatie van elk project.
+Kandidaten, geverifieerd op 7 december 2026 aan de hand van projectdocumentatie en recente berichtgeving. Controleer vóór de definitieve keuze de actuele releasenotes.
 
-| Kandidaat | Sterk | Na te gaan |
-|---|---|---|
-| MinIO | Volledige S3-API, versiebeheer, al in gebruik in de bestaande omgeving | Onderhoudsstatus en beschikbaarheid van de communityeditie; licentie (AGPL) |
-| Garage | Licht, bedoeld voor kleine en verspreide opstellingen | Ondersteuning van versiebeheer; licentie (AGPL) |
-| SeaweedFS | Licht, ruime licentie | Volwassenheid van de S3-laag en van versiebeheer |
-| Ceph (via Rook) | Volledig en bewezen | Zwaar in beheer en middelen voor deze schaal |
+| Kandidaat | Licentie | Versiebeheer | Versleuteling | Onderhoud | Oordeel |
+|---|---|---|---|---|---|
+| SeaweedFS | Apache 2.0 | Ja (`ListObjectVersions`; geen MFA Delete) | SSE-S3, SSE-KMS en SSE-C; Vault als sleutelbeheer | Actief, regelmatige releases in 2026 | Voldoet aan alle eisen |
+| Garage | AGPL 3.0 | Nee (endpoint meldt altijd "uitgeschakeld") | Alleen SSE-C per verzoek; geen SSE-S3 of standaard per bucket | Actief | Valt af op versiebeheer en versleuteling |
+| MinIO (community) | AGPL 3.0 | Ja | Ja | Repository gearchiveerd in 2026; geen officiële images en volgens meerdere bronnen geen beveiligingsupdates meer | Valt af op onderhoud |
+| Ceph (via Rook) | LGPL | Ja | Ja | Actief | Voldoet, maar te zwaar in beheer en middelen voor deze schaal |
 
-Voorlopige richting: kies de lichtste kandidaat die aantoonbaar versiebeheer en versleuteling biedt en actief wordt onderhouden. Kan geen lichte kandidaat versiebeheer leveren, dan wordt die eis ingevuld door de backup (onveranderlijke momentopnamen off-site) en wordt dat hier vastgelegd. De keuze valt in P1, omdat P2 de eerste bestanden opslaat. Tot dan gebruikt de lokale ontwikkelomgeving een stand-in die alleen de S3-API hoeft te spreken.
+Voorstel (D-105): **SeaweedFS**. Het is de enige lichte kandidaat met versiebeheer en versleuteling aan de serverkant, heeft een ruime licentie en kan sleutels uit de bestaande Vault halen (D-078). Het draait lokaal al als stand-in. Aandachtspunten: SSE-S3 vraagt een geconfigureerde sleutel vóór de start van de S3-dienst; de off-site backup en een hersteltest van de opslag horen bij de productievoorwaarden (§2).
+
+Bronnen: [Garage S3-compatibiliteit](https://garagehq.deuxfleurs.fr/documentation/reference-manual/s3-compatibility/), [SeaweedFS S3 API](https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API), [SeaweedFS-pakket en licentie](https://pkg.go.dev/github.com/seaweedfs/seaweedfs), [MinIO-tijdlijn](https://ttlab.hopto.org/blog/2026-07-17-minio-archived-garage-seaweedfs-ceph-rgw?lang=en).
 
 De applicatie praat uitsluitend via de S3-API en een eigen adapter met de opslag. Wisselen van product raakt daardoor alleen configuratie en de migratie van de bestanden.
 
@@ -255,10 +257,11 @@ Uit de roadmap, onderdeel infrastructuur:
 
 ## 16. Open punten
 
-- Eigen productiecluster of afgeschermd deel van een bestaand cluster (D-077).
-- Objectopslag (D-105).
+- Grootte en hostingpartij van het eigen productiecluster (D-077).
+- Objectopslag (D-105): kandidaten worden eerst geverifieerd, keuze vóór P2.
 - Database-HA en keuze van operator (D-106).
 - Off-site locatie voor backups en de bewaartermijn.
-- Domeinnaam en DNS (D-101); manier van ontsluiten naar internet.
+- Domeinnaam (D-101). Trainer Web gebruikt een subdomein per onderneming (D-081); dat vraagt wildcard-DNS en een wildcard-certificaat.
+- Manier van ontsluiten naar internet.
 - Deploymentrepository: nieuw of binnen de bestaande (§11.1).
-- E-maildienst (D-110).
+- Concrete EU-maildienst (D-110, D-082); vraagt een uitgaande bestemming in §5.
