@@ -8,6 +8,7 @@ import { AuthService } from './application/auth.service.js';
 import { InvitationAdminService } from './application/invitation-admin.service.js';
 import { UserAdminService } from './application/user-admin.service.js';
 import { IdentityService } from './application/identity.service.js';
+import { OwnerInvitationService } from './application/owner-invitation.service.js';
 import { InvitationService } from './application/invitation.service.js';
 import { PasswordResetService } from './application/password-reset.service.js';
 import { SessionService } from './application/session.service.js';
@@ -23,6 +24,7 @@ import { TokenService } from './infrastructure/tokens.js';
     AuthService,
     IdentityService,
     InvitationService,
+    OwnerInvitationService,
     InvitationAdminService,
     UserAdminService,
     PasswordResetService,
@@ -36,6 +38,7 @@ import { TokenService } from './infrastructure/tokens.js';
   exports: [
     IdentityService,
     InvitationService,
+    OwnerInvitationService,
     PasswordResetService,
     SessionService,
     PasswordHasher,

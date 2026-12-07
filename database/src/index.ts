@@ -11,6 +11,7 @@ export {
 export {
   createPlatformDatabase,
   type OwnerInvitationInput,
+  type PasswordResetInput,
   type PlatformDatabase,
   type PlatformTransaction,
 } from './platform-client.js';

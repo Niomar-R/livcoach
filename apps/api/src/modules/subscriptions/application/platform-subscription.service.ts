@@ -9,7 +9,8 @@ import {
 import { type Page, type PageQueryDto, paginate } from '../../../common/pagination.js';
 import { PLATFORM_DATABASE } from '../../../infrastructure/tokens.js';
 import { AuditService } from '../../audit/public/audit.service.js';
-import { EntitlementService, type ModuleStatus, toModuleStatuses } from './entitlement.service.js';
+import { EntitlementCache } from './entitlement-cache.js';
+import { type ModuleStatus, toModuleStatuses } from './entitlement.service.js';
 
 export type SubscriptionStatus = 'trialing' | 'active' | 'canceled';
 
@@ -80,7 +81,7 @@ const toPlanView = (p: PlanRow): PlanView => ({
 export class PlatformSubscriptionService {
   constructor(
     @Inject(PLATFORM_DATABASE) private readonly db: PlatformDatabase,
-    private readonly entitlements: EntitlementService,
+    private readonly entitlements: EntitlementCache,
     private readonly audit: AuditService,
   ) {}
 

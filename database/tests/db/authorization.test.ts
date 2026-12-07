@@ -484,7 +484,7 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
     it('het eigenaarsbeleid laat via de functie geen ander eventtype of een niet-owner-rol toe', async () => {
       await expect(
         owner.query(
-          `INSERT INTO outbox_events (id, tenant_id, event_type, payload) VALUES (uuidv7(), $1, 'identity.password_reset.requested', '{}')`,
+          `INSERT INTO outbox_events (id, tenant_id, event_type, payload) VALUES (uuidv7(), $1, 'identity.something.else', '{}')`,
           [a],
         ),
       ).rejects.toThrow(/row-level security/i);

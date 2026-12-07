@@ -89,6 +89,18 @@ export async function createScratchDatabase(migrate = true): Promise<ScratchData
       const c = new pg.Client({ connectionString: baseUrls.migrate });
       await c.connect();
       try {
+        // Een server-backend verdwijnt pas kort nadat de client de verbinding sluit. `DROP ... WITH (FORCE)`
+        // mag backends van andere rollen niet beëindigen (permission denied to terminate process, vooral
+        // op een trage CI-runner), dus eerst wachten tot er geen sessies meer zijn.
+        for (let i = 0; i < 150; i += 1) {
+          const { rows } = await c.query(
+            'SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+            [name],
+          );
+          if ((rows[0] as { n: number }).n === 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+
         await c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       } finally {
         await c.end();

@@ -127,40 +127,6 @@ export class InvitationService {
     return { invitationId, expiresAt };
   }
 
-  /**
-   * Bereidt de uitnodiging van de eerste eigenaar voor (Control Plane): id, token-hash, vervaldatum
-   * en het versleutelde mail-event. De platformrol schrijft die via een database-functie in dezelfde
-   * transactie als het aanmaken van de onderneming (`PlatformDatabase.provisionOwnerInvitation`);
-   * het token zelf verlaat dit proces alleen in de versleutelde outbox-payload.
-   */
-  prepareOwnerInvitation(input: { tenantName: string; email: string }): {
-    invitationId: string;
-    email: string;
-    tokenHash: string;
-    expiresAt: Date;
-    eventPayload: Record<string, unknown>;
-  } {
-    const secret = newSecret();
-    const invitationId = uuidv7();
-    const expiresAt = new Date(Date.now() + this.config.auth.invitationTtlSeconds * 1000);
-    const email = input.email.trim();
-    return {
-      invitationId,
-      email,
-      tokenHash: hashSecret(secret),
-      expiresAt,
-      eventPayload: this.outbox.buildPayload({
-        payload: { template: 'invitation', invitationId },
-        secret: {
-          to: email,
-          token: secret,
-          tenantName: input.tenantName,
-          expiresAt: expiresAt.toISOString(),
-        },
-      }),
-    };
-  }
-
   /** Opzoeken vóór het inloggen. Verlopen, ingetrokken, gebruikt of onbekend: allemaal 404, zonder info. */
   async lookup(token: string, client: ClientInfo): Promise<InvitationPreview> {
     await enforceRateLimit(

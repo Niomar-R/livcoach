@@ -34,7 +34,21 @@ export interface PlatformDatabase {
    * lopende platformtransactie (SECURITY DEFINER-functie).
    */
   emitEntitlementChanged(tx: PlatformTransaction, tenantId: string): Promise<void>;
+  /**
+   * Zet een wachtwoordherstel in gang (SECURITY DEFINER-functie `platform_start_password_reset`): een
+   * token-hash voor een actief account van een actieve onderneming, vervallen van eerdere tokens en
+   * het mail-event. De functie weigert (check_violation) als onderneming of account niet actief is.
+   */
+  startPasswordReset(tx: PlatformTransaction, input: PasswordResetInput): Promise<void>;
   disconnect(): Promise<void>;
+}
+
+export interface PasswordResetInput {
+  tenantId: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: Date;
+  eventPayload: Record<string, unknown>;
 }
 
 export interface OwnerInvitationInput {
@@ -71,6 +85,13 @@ export function createPlatformDatabase(
     async emitEntitlementChanged(tx, tenantId) {
       assertTenantId(tenantId);
       await tx.$executeRaw`SELECT emit_entitlement_changed(${tenantId}::uuid)`;
+    },
+    async startPasswordReset(tx, input) {
+      assertTenantId(input.tenantId);
+      assertTenantId(input.userId);
+      await tx.$executeRaw`SELECT platform_start_password_reset(
+        ${input.tenantId}::uuid, ${input.userId}::uuid, ${input.tokenHash},
+        ${input.expiresAt}::timestamptz, ${JSON.stringify(input.eventPayload)}::jsonb)`;
     },
     disconnect: () => prisma.$disconnect(),
   };

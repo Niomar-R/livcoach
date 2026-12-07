@@ -1,11 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { AppDatabase, TenantTransaction } from '@livcoach/database';
 import { normalizeEmail } from '@livcoach/domain';
-import {
-  ApiException,
-  ConflictApiException,
-  NotFoundApiException,
-} from '../../../common/api-exception.js';
+import { ApiException } from '../../../common/api-exception.js';
 import type { AppConfig } from '../../../config/app-config.js';
 import { OutboxWriter } from '../../../infrastructure/outbox-writer.js';
 import { RateLimiter } from '../../../infrastructure/rate-limiter.js';
@@ -142,41 +138,6 @@ export class PasswordResetService {
       target: { type: 'user', id: user.id },
       ip: audit.ip,
       ...(audit.metadata ? { metadata: audit.metadata } : {}),
-    });
-  }
-
-  /**
-   * Een platformbeheerder zet een wachtwoordherstel in gang voor een account van een onderneming
-   * (IDENTITY_ACCESS.md §8). De platformrol raakt `password_reset_tokens` niet: dit loopt via de
-   * applicatierol binnen de tenanttransactie van de onderneming, met de beheerder als actor in de audit.
-   */
-  async startForUser(
-    tenantId: string,
-    userId: string,
-    admin: { id: string },
-    client: ClientInfo,
-  ): Promise<void> {
-    await this.db.withTenant(tenantId, async (tx) => {
-      const tenant = await tx.tenant.findUnique({
-        where: { id: tenantId },
-        select: { status: true, name: true },
-      });
-      const user = await tx.user.findUnique({
-        where: { tenantId_id: { tenantId, id: userId } },
-        select: { id: true, email: true, status: true },
-      });
-      if (!tenant || !user) throw new NotFoundApiException();
-      if (tenant.status !== 'active' || user.status !== 'active') {
-        throw new ConflictApiException(
-          'account_not_active',
-          'Het account of de onderneming is niet actief.',
-        );
-      }
-      await this.issueToken(tx, tenantId, tenant.name, user, {
-        actor: { type: 'platform_admin', id: admin.id },
-        action: 'platform.user.password_reset_started',
-        ip: client.ip,
-      });
     });
   }
 

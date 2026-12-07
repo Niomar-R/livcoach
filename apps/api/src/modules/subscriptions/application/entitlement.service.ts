@@ -11,6 +11,7 @@ import { ConflictApiException } from '../../../common/api-exception.js';
 import type { AppConfig } from '../../../config/app-config.js';
 import { OutboxWriter } from '../../../infrastructure/outbox-writer.js';
 import { APP_CONFIG, APP_DATABASE, REDIS } from '../../../infrastructure/tokens.js';
+import { EntitlementCache } from './entitlement-cache.js';
 import { AuditService } from '../../audit/public/audit.service.js';
 
 /** Toestand van één module voor één onderneming. `enabled` is wat guards en navigatie gebruiken. */
@@ -57,6 +58,7 @@ export class EntitlementService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly outbox: OutboxWriter,
     private readonly audit: AuditService,
+    private readonly cache: EntitlementCache,
   ) {}
 
   async modulesOf(tenantId: string): Promise<ModuleStatus[]> {
@@ -91,12 +93,8 @@ export class EntitlementService {
   }
 
   /** Aanroepen ná het committen van een wijziging. */
-  async invalidate(tenantId: string): Promise<void> {
-    try {
-      await this.redis.del(entitlementCacheKey(tenantId));
-    } catch {
-      this.logger.warn('entitlement cache could not be invalidated; the outbox relay and TTL will');
-    }
+  invalidate(tenantId: string): Promise<void> {
+    return this.cache.invalidate(tenantId);
   }
 
   /** De onderneming zet een module aan of uit (D-010). Raakt alleen de eigen vlag, nooit het abonnement. */

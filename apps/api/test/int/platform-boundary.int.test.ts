@@ -19,19 +19,11 @@ type Ctor = abstract new (...args: never[]) => unknown;
 const ALLOWED: ReadonlySet<Ctor> = new Set([AuditService]);
 
 /**
- * BEKENDE SCHULD van vóór P2.1 (niet door deze slice veroorzaakt): drie platformpaden gebruiken nog de
- * applicatierol, elk met een eigen tenantcontext:
- * - `EntitlementService`: cache-invalidatie en herlezen bij een wijziging van abonnement of modules;
- * - `PasswordResetService`: wachtwoordreset van een tenantaccount door de platformbeheerder;
- * - `InvitationService`: uitnodigingen (eerste eigenaar) bij het aanmaken van een onderneming.
- * Ze staan hier uitdrukkelijk zodat elk NIEUW pad faalt; verwijder een regel zodra het pad naar de
- * platformrol (met een smalle policy of SECURITY DEFINER-functie) is verplaatst.
+ * Bekende schuld: leeg sinds P2.1b. Een uitzondering hier is een afwijking van D-061 en vraagt een
+ * motivering en een vermelding in DECISIONS.md; de lijst bestaat zodat een bewuste, tijdelijke
+ * uitzondering zichtbaar blijft in plaats van de test uit te zetten.
  */
-const KNOWN_DEBT: ReadonlySet<string> = new Set([
-  'EntitlementService',
-  'PasswordResetService',
-  'InvitationService',
-]);
+const KNOWN_DEBT: ReadonlySet<string> = new Set<string>();
 
 /** Tokens waarmee een klasse is gebonden: `@Inject(token)` of het typeparameter (emitDecoratorMetadata). */
 function dependenciesOf(cls: Ctor): unknown[] {
@@ -107,6 +99,7 @@ describe('architectuur: de Control Plane gebruikt nooit de applicatiedatabase (D
       .filter((p): p is string[] => p !== null)
       .map((p) => p.join(' -> '));
     expect(violations).toEqual([]);
+    expect(KNOWN_DEBT.size).toBe(0);
   });
 
   it('de test slaat aan als een platformprovider alsnog APP_DATABASE injecteert', () => {

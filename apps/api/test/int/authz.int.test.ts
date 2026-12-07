@@ -297,6 +297,12 @@ describe('autorisatie: lagen 1 tot en met 4, entitlements, rechten, tenantisolat
 
     it('twee gelijktijdige degradaties laten nooit een onderneming zonder eigenaar achter', async () => {
       const second = await inviteStaff(env, a, 'owner2', 'owner');
+      // De test gaat over de vergrendeling van de laatste eigenaar, niet over de timing van de
+      // rechtencache: warm beide rechtensets op, zodat geen van beide aanroepen de database nodig
+      // heeft in de guard. Zonder dit leest het account dat net is aangemaakt zijn rechten uit de
+      // database terwijl het andere verzoek al is gecommit (403 in plaats van 409 op een trage runner).
+      await get('/tenant/audit-logs?limit=1', second).expect(200);
+      await get('/tenant/audit-logs?limit=1', a.owner).expect(200);
       const results = await Promise.all([
         patch(`/tenant/users/${a.owner.id}/roles`, second).send({ roleKeys: ['trainer'] }),
         patch(`/tenant/users/${second.id}/roles`, a.owner).send({ roleKeys: ['trainer'] }),

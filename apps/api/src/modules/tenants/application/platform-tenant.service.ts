@@ -22,9 +22,9 @@ import {
 } from '../../../infrastructure/idempotency.js';
 import { PLATFORM_DATABASE } from '../../../infrastructure/tokens.js';
 import { AuditService } from '../../audit/public/audit.service.js';
-import { InvitationService } from '../../identity/application/invitation.service.js';
+import { OwnerInvitationService } from '../../identity/application/owner-invitation.service.js';
+import { EntitlementCache } from '../../subscriptions/application/entitlement-cache.js';
 import {
-  EntitlementService,
   type ModuleStatus,
   toModuleStatuses,
 } from '../../subscriptions/application/entitlement.service.js';
@@ -125,9 +125,9 @@ export class PlatformTenantService {
   constructor(
     @Inject(PLATFORM_DATABASE) private readonly db: PlatformDatabase,
     private readonly idempotency: IdempotencyService,
-    private readonly invitations: InvitationService,
+    private readonly ownerInvitations: OwnerInvitationService,
     private readonly subscriptions: PlatformSubscriptionService,
-    private readonly entitlements: EntitlementService,
+    private readonly entitlements: EntitlementCache,
     private readonly audit: AuditService,
   ) {}
 
@@ -144,7 +144,7 @@ export class PlatformTenantService {
   ): Promise<IdempotentResult<TenantCreated>> {
     // Contrast en formaat van de kleur worden vóór alles gecontroleerd (DS-03): 422, niets aangemaakt.
     const brand = requireValidBranding(input.primaryColor);
-    const prepared = this.invitations.prepareOwnerInvitation({
+    const prepared = this.ownerInvitations.prepare({
       tenantName: input.name.trim(),
       email: input.ownerEmail,
     });
