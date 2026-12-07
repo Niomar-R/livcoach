@@ -36,7 +36,7 @@ Omdat een e-mailadres niet uniek is over het platform, moet vóór het inloggen 
 | Mobiele app, eerste keer | De klant opent de uitnodigingslink. De link bevat een eenmalig token; de app haalt daarmee de onderneming op en bewaart die op het apparaat. |
 | Mobiele app, zonder link | De klant voert de ondernemingscode in (`tenants.login_code`), een korte code die de trainer kan doorgeven. |
 | Mobiele app, daarna | De onderneming staat op het apparaat. Het inlogscherm toont naam en huisstijl van de onderneming en vraagt alleen e-mailadres en wachtwoord. |
-| Trainer Web | Een subdomein per onderneming, bijvoorbeeld `gerr.<platformdomein>` (D-081). Het subdomein volgt uit `tenants.slug`. De domeinnaam zelf is nog open (D-101). |
+| Trainer Web | Een subdomein per onderneming, bijvoorbeeld `gerr.<platformdomein>` (D-081). Het subdomein volgt uit `tenants.slug`. Voorlopig domein: `<slug>.livcoach.knowtech.nl` (D-101). Slugs die botsen met een vaste hostnaam (`admin`, `api`, `www`, `app`, `mail`, `static`) zijn gereserveerd. |
 | Control Plane | Eigen adres, alleen voor platformbeheerders. |
 
 Regels:
@@ -173,8 +173,7 @@ Uit de roadmap, onderdeel tenantisolatie. Fase P1 is pas gereed als deze slagen 
 
 ## 11. Open punten
 
-- Domeinnaam (D-101).
-- Concrete EU-maildienst voor uitnodigingen en wachtwoordherstel (D-110); de soort staat vast (D-082).
+- Definitief domein (D-101); voorlopig `livcoach.knowtech.nl`.
 - Of tweestapsverificatie voor eigenaren verplicht wordt in plaats van beschikbaar.
 - Levensduur van tokens en sessies: vast te stellen bij de bouw in P1, met kortere waarden voor de Control Plane.
 - Inloggen met passkeys als latere uitbreiding.

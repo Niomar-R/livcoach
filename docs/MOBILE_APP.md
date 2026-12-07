@@ -91,7 +91,7 @@ Na de keuze is de tenant op het apparaat vastgelegd. De loginschermen tonen vana
 - Een geblokkeerde of niet-actieve onderneming geeft bij aanmelding een neutrale melding en geen toegang.
 - Een account wisselt niet zelfstandig van onderneming. Een klant met begeleiding bij twee coaches heeft twee afzonderlijke accounts.
 - Standaard hoort één apparaatinstallatie bij één tenant. Om van tenant te wisselen (bijvoorbeeld bij een klant met twee coaches), kiest de gebruiker expliciet "tenant ontkoppelen" in het profiel; dat logt uit, wist lokale gegevens en vraagt opnieuw om een link of code. Of de app meerdere tenants tegelijk op één toestel ondersteunt, is een open punt (aanname: nee in P6).
-- Een uitnodigingslink moet werken via universele links (iOS) en app links (Android) met terugval naar de store-pagina; de implementatie hangt af van het domein, dat nog open is (D-101, zie hoofdstuk 11).
+- Een uitnodigingslink moet werken via universele links (iOS) en app links (Android) met terugval naar de store-pagina; de implementatie hangt af van het domein: voorlopig `livcoach.knowtech.nl`, het definitieve domein moet vóór publicatie vaststaan (D-101, zie hoofdstuk 11).
 
 ### 3.5 Acceptatiecriteria
 
@@ -222,7 +222,7 @@ Voor publicatie in de Apple App Store en Google Play zijn ontwikkelaarsaccounts 
 | Onderwerp | Status |
 |---|---|
 | Ontwikkelaarsaccounts (Apple, Google) | Open (D-107); regelen voor P6. Op naam van het platform, niet van een onderneming. Het organisatietype is nog te bepalen. |
-| Appnaam en bundle-identifier | Afhankelijk van de definitieve productnaam (D-100) en het domein (D-101), beide open. Werknaam: LivCoach. Bundle-identifiers zijn na publicatie niet meer te wijzigen. |
+| Appnaam en bundle-identifier | Afhankelijk van de definitieve productnaam (D-100) en het definitieve domein (D-101, voorlopig `livcoach.knowtech.nl`). Werknaam: LivCoach. Bundle-identifiers zijn na publicatie niet meer te wijzigen. |
 | Review en beleid | Er moet worden beoordeeld welke store-richtlijnen gelden voor de verwerking van gezondheidsgegevens, accountverwijdering vanuit de app en tenantkeuze zonder zelfregistratie. Een app waarin alleen mensen met een uitnodiging kunnen inloggen, vraagt om een testaccount en uitleg voor de reviewers. |
 | Privacyverklaring en gegevensverklaringen | Nodig voor beide stores; afgeleid van [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). |
 | Distributie tijdens ontwikkeling | Interne testdistributie (TestFlight, interne testtracks) is gewenst vanaf P6; vereist dezelfde accounts. |

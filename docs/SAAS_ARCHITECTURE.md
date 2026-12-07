@@ -98,16 +98,18 @@ apps/api/src/modules/<module>/
 
 Afdwingen (voorstel): een lintregel of dependency-analyse in CI (bijvoorbeeld `eslint-plugin-boundaries` of `dependency-cruiser`) die verboden imports en cycli laat falen; een test die controleert dat Prisma-modellen alleen binnen de eigen module worden gebruikt.
 
-### 2.3 De vijftien modules
+### 2.3 De modules
 
-De lijst komt uit hoofdstuk 3.2 van het fundament. De toewijzing van tabellen aan modules is een voorstel op hoofdlijn, afgeleid van hoofdstuk 4; de definitieve tabelontwerpen, relaties en constraints staan in [DATABASE_DESIGN.md](DATABASE_DESIGN.md). De kolom "Mag afhangen van" geeft de toegestane afhankelijkheden via publieke interfaces; events zijn daarin niet opgenomen (paragraaf 3).
+De vijftien modules komen uit hoofdstuk 3.2 van het fundament; Audit en Privacy zijn toegevoegd met D-124. De toewijzing van tabellen aan modules is een voorstel op hoofdlijn, afgeleid van hoofdstuk 4; de definitieve tabelontwerpen, relaties en constraints staan in [DATABASE_DESIGN.md](DATABASE_DESIGN.md). De kolom "Mag afhangen van" geeft de toegestane afhankelijkheden via publieke interfaces; events zijn daarin niet opgenomen (paragraaf 3).
 
 | Module | Verantwoordelijkheid | Eigen tabellen (hoofdlijn) | Mag afhangen van |
 |---|---|---|---|
 | Identity | Accounts per onderneming, authenticatie, sessies, wachtwoordherstel, uitnodigingen; platformbeheerders met eigen sessies (details in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md)) | `users`, `user_sessions`, `password_reset_tokens`, tabel voor platformbeheerders (naam in IDENTITY_ACCESS.md) | Tenants |
 | Tenants | Ondernemingen, status (aanmaken, activeren, blokkeren), instellingen, branding | `tenants`, `tenant_settings`, `tenant_branding` | geen |
 | Subscriptions | Abonnementsplannen, abonnementen, limieten, module-entitlements | `subscription_plans`, `subscriptions`, `module_entitlements` | Tenants |
-| Access Control | RBAC, tenantpolicies, rechtencontrole, audit- en beveiligingsgebeurtenissen (toewijzing audit voorstel, zie Open punten) | `roles`, `permissions`, `user_roles`, `audit_logs`, `security_events` | Identity, Subscriptions |
+| Access Control | RBAC, tenantpolicies, rechtencontrole | `roles`, `permissions`, `user_roles` | Identity, Subscriptions, Audit |
+| Audit | Vastleggen van handelingen en beveiligingsgebeurtenissen; alleen toevoegen. Elke module schrijft via de interface van Audit (D-124) | `audit_logs`, `security_events` | geen |
+| Privacy | Inzage- en verwijderverzoeken (AVG). Orkestreert: vraagt elke module via een vaste export- en wisinterface om haar deel (D-124) | `data_export_jobs`, `data_deletion_jobs` | Files, en de export- en wisinterface van elke module met persoonsgegevens |
 | CRM | Klantdossiers, intake, doelen, notities, documenten, voorkeuren, toestemmingen, statusgeschiedenis | `clients`, `client_profiles`, `client_goals`, `client_intakes`, `intake_answers`, `client_notes`, `client_documents`, `client_preferences`, `client_consents`, `client_status_history` | Files |
 | Training | Oefeningendatabase, templates, schema's, versies, toewijzingen, uitgevoerde trainingen | De tabellen uit 4.3 van het fundament (`exercises` tot en met `workout_set_logs`) | CRM, Files |
 | Nutrition | Drie datalagen, recepten, maaltijden, alternatieven, voedingsschema's, voorkeuren, dagboek, water | De tabellen uit 4.4 (zie [NUTRITION_ENGINE.md](NUTRITION_ENGINE.md)) | CRM, Files |
@@ -123,7 +125,7 @@ De lijst komt uit hoofdstuk 3.2 van het fundament. De toewijzing van tabellen aa
 Aanvullende opmerkingen:
 
 - Een module hangt niet af van Reporting. Niets hangt af van Notifications of Integrations anders dan via een poort of event.
-- De tabellen `data_export_jobs` en `data_deletion_jobs` (hoofdstuk 4.8) hebben geen vanzelfsprekende eigenaar; zie Open punten.
+- Elke module met persoonsgegevens biedt een export- en wisinterface aan Privacy. Privacy leest of wist nooit rechtstreeks in andermans tabellen.
 - `food_import_jobs` is eigendom van Nutrition. De import zelf draait als BullMQ-job die via de poort van Nutrition de adapter uit Integrations aanroept.
 - Vermijden van cycli: `Tenants` heeft geen afhankelijkheden. De verwijzing van `tenant_branding` naar een logobestand is een `file_asset`-identifier; Files meldt een geslaagde upload via een event, zodat Tenants niet van Files hoeft af te hangen.
 - Tenantgebonden en platformbrede tabellen worden per tabel gemarkeerd in [DATABASE_DESIGN.md](DATABASE_DESIGN.md). Onder meer `permissions`, `subscription_plans` en voedingslaag 1 en 2 hebben geen `tenant_id`.
@@ -377,8 +379,8 @@ De modulaire monoliet is zo ingericht dat een module later kan worden afgesplits
 
 ## Open punten
 
-1. **Eigenaar van `audit_logs` en `security_events`**: voorstel Access Control. Te bevestigen in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) en [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md).
-2. **Eigenaar van `data_export_jobs` en `data_deletion_jobs`**: het fundament noemt de tabellen onder "Bestanden en beveiliging" zonder module. Voorstel: Files voor de bestandskant en een orkestrerende rol voor Reporting of Tenants; keuze open.
+1. Besloten (D-124): `audit_logs` en `security_events` bij Audit.
+2. Besloten (D-124): `data_export_jobs` en `data_deletion_jobs` bij Privacy.
 3. **Eigenaar van `accounting_integrations` en `external_invoice_mappings`**: Integrations (zoals hier voorgesteld) of Finance.
 4. **SaaS-facturatie aan ondernemingen** (Control Plane "Facturatie"): het fundament noemt het onderdeel, maar kent het geen module of tabel toe. Hergebruik van Finance of een afzonderlijk onderdeel in Subscriptions is open.
 5. **Naam en kolommen van de outbox- en idempotentietabellen**: staan niet in hoofdstuk 4 van het fundament en moeten in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) worden toegevoegd (voorstel).
@@ -386,5 +388,5 @@ De modulaire monoliet is zo ingericht dat een module later kan worden afgesplits
 7. **Ondersteuningsbeleid voor oudere appversies** en het mechanisme voor verplichte updates.
 8. **Rol van `packages/domain`** en de keuze voor schema's per module in PostgreSQL (paragraaf 1.2 en 10.1).
 9. **Antivirusscan op uploads** en exacte levensduur van ondertekende URL's: te beslissen in [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md).
-10. **Concrete object-storage-oplossing** (P0/P1) en Redis-persistentie: zie [DECISIONS.md](DECISIONS.md) en [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
+10. Object storage besloten: SeaweedFS (D-105). Open: Redis-persistentie; zie [DECISIONS.md](DECISIONS.md) en [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
 11. **Entitlement per onderneming versus uitschakeling door de trainer**: de combinatie is een voorstel (paragraaf 4.8).

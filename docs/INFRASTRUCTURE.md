@@ -130,7 +130,7 @@ Kandidaten, geverifieerd op 7 december 2026 aan de hand van projectdocumentatie 
 | MinIO (community) | AGPL 3.0 | Ja | Ja | Repository gearchiveerd in 2026; geen officiële images en volgens meerdere bronnen geen beveiligingsupdates meer | Valt af op onderhoud |
 | Ceph (via Rook) | LGPL | Ja | Ja | Actief | Voldoet, maar te zwaar in beheer en middelen voor deze schaal |
 
-Voorstel (D-105): **SeaweedFS**. Het is de enige lichte kandidaat met versiebeheer en versleuteling aan de serverkant, heeft een ruime licentie en kan sleutels uit de bestaande Vault halen (D-078). Het draait lokaal al als stand-in. Aandachtspunten: SSE-S3 vraagt een geconfigureerde sleutel vóór de start van de S3-dienst; de off-site backup en een hersteltest van de opslag horen bij de productievoorwaarden (§2).
+Besloten (D-105): **SeaweedFS**. Het is de enige lichte kandidaat met versiebeheer en versleuteling aan de serverkant, heeft een ruime licentie en kan sleutels uit de bestaande Vault halen (D-078). Het draait lokaal al als stand-in. Aandachtspunten: SSE-S3 vraagt een geconfigureerde sleutel vóór de start van de S3-dienst; de off-site backup en een hersteltest van de opslag horen bij de productievoorwaarden (§2).
 
 Bronnen: [Garage S3-compatibiliteit](https://garagehq.deuxfleurs.fr/documentation/reference-manual/s3-compatibility/), [SeaweedFS S3 API](https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API), [SeaweedFS-pakket en licentie](https://pkg.go.dev/github.com/seaweedfs/seaweedfs), [MinIO-tijdlijn](https://ttlab.hopto.org/blog/2026-07-17-minio-archived-garage-seaweedfs-ceph-rgw?lang=en).
 
@@ -258,10 +258,9 @@ Uit de roadmap, onderdeel infrastructuur:
 ## 16. Open punten
 
 - Grootte en hostingpartij van het eigen productiecluster (D-077).
-- Objectopslag (D-105): kandidaten worden eerst geverifieerd, keuze vóór P2.
 - Database-HA en keuze van operator (D-106).
 - Off-site locatie voor backups en de bewaartermijn.
-- Domeinnaam (D-101). Trainer Web gebruikt een subdomein per onderneming (D-081); dat vraagt wildcard-DNS en een wildcard-certificaat.
+- Definitief domein (D-101). Voorlopig `livcoach.knowtech.nl` met wildcard-DNS `*.livcoach.knowtech.nl` en een wildcard-certificaat (DNS-01-validatie bij de DNS-beheerder van `knowtech.nl`).
 - Manier van ontsluiten naar internet.
 - Deploymentrepository: nieuw of binnen de bestaande (§11.1).
-- Concrete EU-maildienst (D-110, D-082); vraagt een uitgaande bestemming in §5.
+- Uitgaande bestemming voor de SMTP-server van Vimexx (D-110) in §5.

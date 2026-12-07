@@ -15,6 +15,10 @@
     "dev": {
       "cache": false,
       "persistent": true
+    },
+    "test:db": {
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL_APP", "DATABASE_URL_PLATFORM", "DATABASE_URL_MIGRATE"]
     }
   }
 }

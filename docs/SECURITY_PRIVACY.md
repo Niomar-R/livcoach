@@ -163,4 +163,4 @@ Verder:
 - Versleuteling op veldniveau voor de gevoeligste gegevens, bovenop versleutelde opslag: afweging tussen bescherming en doorzoekbaarheid, te maken in P2.
 - Behandeling van berichten bij een verwijderverzoek (P8).
 - Minderjarige klanten.
-- Concrete e-mail- en pushleveranciers en waar zij gegevens verwerken. E-mail gaat via een EU-dienst met verwerkersovereenkomst (D-082); de dienst zelf is open (D-110).
+- Concrete e-mail- en pushleveranciers en waar zij gegevens verwerken. E-mail gaat via Vimexx over SMTP (D-110); verwerkersovereenkomst, SPF, DKIM en DMARC vóór productie. Pushleveranciers zijn nog open.

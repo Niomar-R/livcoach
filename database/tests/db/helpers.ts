@@ -1,0 +1,86 @@
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+// Lokale ontwikkelwaarden (zelfde als .env.example); in CI komen ze uit de omgeving.
+const DEV = 'postgresql://%ROLE%:%ROLE%_dev@127.0.0.1:5432/livcoach';
+const dev = (role: string) => DEV.replaceAll('%ROLE%', role);
+
+export const baseUrls = {
+  migrate: process.env.DATABASE_URL_MIGRATE ?? dev('livcoach_owner'),
+  app: process.env.DATABASE_URL_APP ?? dev('livcoach_app'),
+  platform: process.env.DATABASE_URL_PLATFORM ?? dev('livcoach_platform'),
+};
+
+export type Urls = typeof baseUrls;
+
+const databaseDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+function withDatabase(url: string, database: string): string {
+  const u = new URL(url);
+  u.pathname = `/${database}`;
+  return u.toString();
+}
+
+export function runMigrateDeploy(migrateUrl: string): void {
+  execFileSync(path.join(databaseDir, 'node_modules/.bin/prisma'), ['migrate', 'deploy'], {
+    cwd: databaseDir,
+    env: { ...process.env, DATABASE_URL_MIGRATE: migrateUrl },
+    stdio: 'pipe',
+  });
+}
+
+export interface ScratchDatabase {
+  name: string;
+  urls: Urls;
+  drop(): Promise<void>;
+}
+
+/**
+ * Maakt als `livcoach_owner` een lege, eigen testdatabase (geen restgegevens in de gedeelde
+ * database) en geeft URL's per rol terug. Mirrort de schema-grants van de init-rollen.
+ * Met `migrate: false` blijft de database leeg (voor de migratietest).
+ */
+export async function createScratchDatabase(migrate = true): Promise<ScratchDatabase> {
+  const name = `livcoach_test_${randomBytes(6).toString('hex')}`;
+  const admin = new pg.Client({ connectionString: baseUrls.migrate });
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE ${name}`);
+  } finally {
+    await admin.end();
+  }
+  const urls: Urls = {
+    migrate: withDatabase(baseUrls.migrate, name),
+    app: withDatabase(baseUrls.app, name),
+    platform: withDatabase(baseUrls.platform, name),
+  };
+  const owner = new pg.Client({ connectionString: urls.migrate });
+  await owner.connect();
+  try {
+    await owner.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
+    await owner.query('GRANT USAGE ON SCHEMA public TO livcoach_app, livcoach_platform');
+  } finally {
+    await owner.end();
+  }
+  if (migrate) runMigrateDeploy(urls.migrate);
+  return {
+    name,
+    urls,
+    async drop() {
+      const c = new pg.Client({ connectionString: baseUrls.migrate });
+      await c.connect();
+      try {
+        await c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      } finally {
+        await c.end();
+      }
+    },
+  };
+}
+
+export function uniqueSuffix(): string {
+  return randomBytes(4).toString('hex');
+}

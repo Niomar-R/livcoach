@@ -1,6 +1,6 @@
 # Databaseontwerp
 
-Dit document beschrijft het datamodel van LivCoach: conventies, tenantisolatie, alle tabellen per domein en de constraints die de belangrijkste bedrijfsregels afdwingen. Het is een ontwerp. In P0 worden geen tabellen aangemaakt; elke fase maakt de tabellen van zijn eigen domein aan volgens dit document.
+Dit document beschrijft het datamodel van LivCoach: conventies, tenantisolatie, alle tabellen per domein en de constraints die de belangrijkste bedrijfsregels afdwingen. Het is een ontwerp. In P0 zijn geen tabellen aangemaakt; elke fase maakt de tabellen van zijn eigen domein aan volgens dit document. Gebouwd: de module Tenants (`tenants`, `tenant_settings`, `tenant_branding`, migratie `20261207085339_tenants`, P1).
 
 Bron: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFUNDAMENT.md), hoofdstuk 4. Onderdelen die verder gaan dan de bron zijn voorstellen en staan met hun nummer in [DECISIONS.md](DECISIONS.md).
 
@@ -42,6 +42,16 @@ Bron: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFUNDAMENT.md), hoofdstuk 4. Onderde
 | `livcoach_platform` | Control Plane | Rechten op platformtabellen en op beheergegevens van ondernemingen. Geen rechten op dossier-, trainings-, voedings-, voortgangs-, communicatie- en financiële tabellen van ondernemingen (D-016, D-061). |
 | `livcoach_readonly` | Backupcontrole en monitoring | Alleen wat voor die taak nodig is. |
 
+**Zoals gebouwd (P1).** Lokaal en in CI maakt `infrastructure/docker/postgres/init/01-roles.sql` de vier rollen aan (alleen ontwikkelwachtwoorden); productie maakt ze via de infrastructuur aan. `livcoach_owner` bezit database en schema `public`; `PUBLIC` heeft geen `CREATE` en geen `CONNECT`. Geen van de andere rollen is superuser, heeft `BYPASSRLS`, `CREATEDB` of `CREATEROLE` (de eigenaar heeft `CREATEDB` alleen lokaal en in CI voor de shadow-database en de migratietest). Rechten worden **expliciet per tabel per rol in de migratie** gegeven; er zijn geen `DEFAULT PRIVILEGES`, zodat een nieuwe tabel nooit automatisch voor `livcoach_platform` leesbaar is.
+
+| Tabel | `livcoach_app` | `livcoach_platform` | `livcoach_readonly` |
+|---|---|---|---|
+| `tenants` | `SELECT` (alleen eigen rij) | `SELECT, INSERT, UPDATE` | geen |
+| `tenant_settings` | `SELECT, INSERT, UPDATE, DELETE` | `SELECT, INSERT, UPDATE, DELETE` | geen |
+| `tenant_branding` | `SELECT` | `SELECT, INSERT, UPDATE` | geen |
+
+`tenants` en `tenant_branding` worden door de applicatierol niet geschreven: een onderneming wordt gesloten (status `closed`), niet verwijderd, en de huisstijl wordt in de Control Plane ingesteld (D-116).
+
 Omdat een tabeleigenaar RLS standaard omzeilt, krijgt elke tenanttabel ook `FORCE ROW LEVEL SECURITY`. Zo blijft de policy gelden als er ooit per ongeluk met de eigenaarsrol wordt verbonden.
 
 ### 3.2 Policy
@@ -57,16 +67,21 @@ CREATE POLICY tenant_isolation ON clients
   WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
 ```
 
+Zoals gebouwd is de policy beperkt tot de applicatierol (`... FOR ALL TO livcoach_app`). Op `tenants` zelf, dat geen `tenant_id` heeft, vergelijkt dezelfde policy `id` met de context, zodat de applicatierol alleen de eigen rij ziet.
+
+**Platformpolicies (D-061).** `livcoach_platform` krijgt per tabel een aparte policy `platform_manage` (`FOR ALL TO livcoach_platform USING (true) WITH CHECK (true)`) op uitsluitend `tenants`, `tenant_settings` en `tenant_branding`: beheer van alle ondernemingen, zonder tenantcontext. Welke werkwoorden zijn toegestaan bepalen de `GRANT`s hierboven; de policy beperkt dus niet zelf. Dit is geen toegang tot dossiers: een dossiertabel krijgt geen grant en geen platformpolicy. De isolatietests controleren dat de platformrol op geen enkele andere tabel rechten heeft.
+
 Als de instelling ontbreekt of leeg is, levert de vergelijking `NULL` op en geeft de policy geen enkele rij terug. Ontbrekende context faalt dus dicht. De `nullif` is nodig omdat een instelling die eerder in de sessie lokaal is gezet daarna een lege tekenreeks teruggeeft in plaats van `NULL`.
 
 ### 3.3 Tenantcontext vanuit de applicatie
 
 - Elke request die tenantgegevens raakt, loopt in een transactie die begint met `SELECT set_config('app.tenant_id', $1, true)`. Het derde argument maakt de instelling lokaal voor de transactie.
 - De waarde komt uit de geverifieerde sessie, nooit uit een parameter, header of body van de client.
-- Dit wordt op één plek geregeld: een Prisma-clientextensie die elke bewerking in zo'n transactie plaatst. Modules krijgen geen ongebonden databaseclient in handen.
+- Dit wordt op één plek geregeld (`@livcoach/database`): de applicatieclient (`createAppDatabase`, verbindt als `livcoach_app`) stelt de ruwe Prisma-client **niet** beschikbaar. Tenantwerk kan alleen via `withTenant(tenantId, fn)`, dat een interactieve transactie opent, als eerste statement `SELECT set_config('app.tenant_id', $1, true)` uitvoert en dan `fn(tx)` draait. `tenantId` moet een UUID zijn, anders volgt een fout vóór er een query loopt. Zo kan een module niet per ongeluk buiten een tenanttransactie werken (een clientextensie is daarvoor niet nodig en laat de ruwe client wél bereikbaar). De platformclient (`createPlatformDatabase`, verbindt als `livcoach_platform`) heeft geen tenantcontext en biedt alleen `transaction(fn)`.
 - Omdat de instelling transactiegebonden is, werkt dit met connection pooling in transactiemodus. Sessiegebonden instellingen (`SET` zonder `LOCAL`) zijn verboden: die lekken via de pool naar een volgende request.
 - Workers zetten dezelfde context per job. Een job draagt de `tenant_id` expliciet in zijn payload.
 - Het opzoeken van een onderneming vóór het inloggen (op basis van code of slug) gebeurt via een `SECURITY DEFINER`-functie die alleen id, status en openbare brandinggegevens teruggeeft. De applicatierol krijgt geen brede leestoegang tot `tenants`.
+  Zoals gebouwd: `lookup_tenant_by_slug(text)` en `lookup_tenant_by_login_code(text)` geven uitsluitend `id`, `name`, `status`, `primary_color` terug (ook voor `suspended` en `closed`; de aanroeper beslist), met vaste `search_path = pg_catalog, pg_temp` en gekwalificeerde namen. `EXECUTE` is van `PUBLIC` ingetrokken en alleen aan `livcoach_app` gegeven (`AppDatabase.lookupTenant`). Omdat de tabellen `FORCE ROW LEVEL SECURITY` hebben, krijgt de functie-eigenaar `livcoach_owner` op `tenants` en `tenant_branding` een uitsluitend lezende policy `lookup_definer_select`; migraties lezen deze tabellen niet. De slug wordt vergeleken na `lower(btrim())`, de ondernemingscode exact na `btrim()`.
 
 ### 3.4 Soorten tabellen
 
@@ -81,13 +96,14 @@ Gemengde tabellen (D-065) zijn bibliotheken: het platform levert een basisset, e
 ### 3.5 Bewaking
 
 - Een geautomatiseerde controle draait in CI en na elke migratie in elke omgeving: elke tabel met een kolom `tenant_id` moet RLS aan hebben, geforceerd, met een policy. Een ontbrekende policy laat de build of de uitrol falen.
+- Gebouwd als `database/tests/db/catalog.test.ts`: leest `pg_class` en `pg_policy` als `livcoach_app`, controleert RLS, FORCE en minstens één policy voor elke tabel met `tenant_id` (en `tenants`), en `UNIQUE (tenant_id, id)`. Draait in CI (job `database`) en moet na elke migratie in elke omgeving draaien.
 - De verplichte isolatietests uit de roadmap draaien tegen een echte PostgreSQL met de applicatierol, niet met de eigenaarsrol.
 
 ## 4. Identity en SaaS
 
 | Tabel | Soort | Kernvelden | Constraints en opmerkingen |
 |---|---|---|---|
-| `tenants` | Platform | `id`, `name`, `slug`, `login_code`, `status` | `slug` en `login_code` uniek. Status: `pending`, `active`, `suspended`, `closed`. RLS: een onderneming ziet alleen zichzelf. |
+| `tenants` | Platform | `id`, `name`, `slug`, `login_code`, `status` | `slug` en `login_code` uniek. Status: `pending`, `active`, `suspended`, `closed` (standaard `pending`). `slug` is één DNS-label (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`) en niet `admin`, `api`, `www`, `app`, `mail` of `static`. RLS: een onderneming ziet alleen zichzelf; platformbeheer ziet alles (§3.2). |
 | `users` | Tenant | `id`, `tenant_id`, `email`, `email_normalized`, `password_hash`, `status`, `last_login_at` | `UNIQUE (tenant_id, email_normalized)`. Geen uniciteit op e-mail alleen (D-003). |
 | `roles` | Tenant | `id`, `tenant_id`, `key`, `name`, `is_system` | `UNIQUE (tenant_id, key)`. Systeemrollen worden bij het aanmaken van een onderneming aangemaakt. |
 | `permissions` | Platform | `id`, `code`, `module_key` | `code` uniek. Vaste lijst, beheerd via migraties. |
@@ -97,8 +113,8 @@ Gemengde tabellen (D-065) zijn bibliotheken: het platform levert een basisset, e
 | `subscription_plans` | Platform | `id`, `name`, `price_cents`, `currency`, `billing_period`, `limits` | |
 | `subscriptions` | Tenant | `tenant_id`, `plan_id`, `status`, `current_period_start`, `current_period_end` | Schrijven alleen via platformbeheer. |
 | `module_entitlements` | Tenant | `tenant_id`, `module_key`, `enabled`, `enabled_by_plan` | `UNIQUE (tenant_id, module_key)`. Een module is actief als het abonnement hem toestaat en de onderneming hem niet heeft uitgeschakeld. |
-| `tenant_settings` | Tenant | `tenant_id`, `key`, `value` | `UNIQUE (tenant_id, key)`. |
-| `tenant_branding` | Tenant | `tenant_id`, `logo_file_id`, `primary_color`, overige tokens | Eén rij per onderneming. Zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). |
+| `tenant_settings` | Tenant | `id`, `tenant_id`, `key`, `value` (`jsonb`) | `UNIQUE (tenant_id, key)`, `UNIQUE (tenant_id, id)`. |
+| `tenant_branding` | Tenant | `id`, `tenant_id`, `logo_file_id`, `primary_color` | Eén rij per onderneming (`UNIQUE (tenant_id)`). `primary_color` is `#RRGGBB` (CHECK); `logo_file_id` is `uuid NULL` zonder foreign key tot Files bestaat (P2, D-116). Zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). |
 | `platform_admins` | Platform | `id`, `email`, `password_hash`, `mfa_secret`, `status` | Toevoeging (D-061). Volledig gescheiden van `users`. |
 | `platform_admin_sessions` | Platform | `id`, `platform_admin_id`, `token_hash`, `expires_at` | Toevoeging (D-061). |
 
@@ -263,6 +279,9 @@ Onveranderlijkheid wordt in de database afgedwongen: een trigger weigert `UPDATE
 - Geen migratie zonder migratietest en rollbackstrategie (ontwikkelregel 9).
 - RLS-policies, triggers en `SECURITY DEFINER`-functies staan als ruwe SQL in dezelfde migratie als de tabel waar ze bij horen. Een tabel bestaat nooit zonder zijn policy.
 - Migraties zijn backward-compatible waar een uitrol zonder onderbreking dat vraagt: eerst toevoegen, dan de applicatie omzetten, daarna pas opruimen.
+- **Werkwijze (Prisma 7.10).** Modellen staan in `database/schema.prisma` met `@@map`/`@map` (snake_case) en `@default(uuid(7))`. Een migratie wordt aangemaakt met `prisma migrate dev --create-only --name <naam>` (shadow-database: lokaal heeft `livcoach_owner` `CREATEDB`) en daarna met ruwe SQL aangevuld: `CHECK`-constraints, grants, `ENABLE`/`FORCE ROW LEVEL SECURITY`, policies en functies, in dezelfde migratie als de tabel. Toepassen: `prisma migrate deploy` als `livcoach_owner` (`DATABASE_URL_MIGRATE`, gelezen door `prisma.config.ts`). `prisma migrate diff` mag geen verschil tussen migraties en `schema.prisma` tonen.
+- **Rollback.** Elke migratiemap heeft naast `migration.sql` een handgeschreven `down.sql` die alles van die migratie ongedaan maakt. `pnpm --filter @livcoach/database migrate:down [n]` voert de `down.sql` van de laatste `n` toegepaste migraties uit (nieuwste eerst, in één transactie per migratie) en verwijdert de rij in `_prisma_migrations`, zodat `migrate deploy` ze opnieuw toepast. Een down-migratie van een tabel verwijdert de gegevens: in productie alleen na een back-up en na afspraak.
+- **Migratietest.** `database/tests/db/migrations.test.ts` maakt een lege database, past alle migraties toe, draait ze terug (verwacht: leeg schema), past ze opnieuw toe en vergelijkt het schema met de eerste keer. Hij eist ook dat elke migratiemap een `down.sql` heeft.
 - Migraties draaien met `livcoach_owner` als aparte stap vóór de uitrol van de applicatie; zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md).
 
 ## 13. Open punten

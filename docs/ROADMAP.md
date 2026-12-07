@@ -104,21 +104,21 @@ Algemene doorlopende voorwaarden (voorstel):
 
 **Taken (voorstel op basis van fundament 3.2, 4.1 en het P0-plan).**
 
-- [ ] Besluit object storage vastgesteld (open voor P0/P1) en lokaal in `docker-compose` beschikbaar.
-- [ ] Databasefundament: Prisma, niet-eigenaar applicatierol, `SET LOCAL`-tenantcontext per transactie, RLS-policies als ruwe SQL-migraties, werking met connection pooling in transaction mode (zie `DATABASE_DESIGN.md`).
+- [x] Besluit object storage vastgesteld: SeaweedFS (D-105), lokaal in `docker-compose` beschikbaar.
+- [ ] Databasefundament: Prisma, niet-eigenaar applicatierol, `SET LOCAL`-tenantcontext per transactie, RLS-policies als ruwe SQL-migraties, werking met connection pooling in transaction mode (zie `DATABASE_DESIGN.md`). *Stand P1.1:* rollen, Prisma Migrate met `down.sql`, `withTenant`, RLS en de module Tenants (`tenants`, `tenant_settings`, `tenant_branding`) zijn gebouwd en getest op echte PostgreSQL; nog open: werking achter een echte pooler in transaction mode aantonen.
 - [ ] Tabellen uit 4.1: `tenants`, `users`, `roles`, `permissions`, `user_roles`, `subscriptions`, `subscription_plans`, `module_entitlements`, `tenant_settings`, `tenant_branding`; met uniciteit op `tenant_id` en genormaliseerd e-mailadres.
 - [ ] Platformbeheerders met eigen tabel en eigen sessies, zonder leesrecht op klantdossiers.
 - [ ] Authenticatie: wachtwoordhash, inloggen, sessies (`user_sessions`), wachtwoordherstel (`password_reset_tokens`), uitnodigingen, rate limiting op authenticatie.
 - [ ] Tenantkeuze bij login: mechanisme (voorstel: uitnodigingslink als hoofdroute, ondernemingscode als terugval) uitgewerkt en vastgelegd.
 - [ ] RBAC met tenantpolicies, server-side autorisatie per endpoint, module-entitlement-guard per endpoint (zie [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md)).
-- [ ] Audit en beveiligingsgebeurtenissen (`audit_logs`, `security_events`) voor beheeracties.
+- [ ] Module Audit (D-124) met `audit_logs` en `security_events` voor beheeracties.
 - [ ] Gedeelde backendbasis: tenanttransactie-wrapper, request-context, foutformaat, paginering, Idempotency-Key-mechanisme, outbox en worker-bootstrap.
 - [ ] Control Plane (`apps/admin`): dashboard (basis), ondernemingen aanmaken, activeren, blokkeren, accounts, abonnementen, modules, audit. Monitoring en facturatie aan SaaS-klanten volgen later (zie P7 en P9).
 - [ ] Eerste tenant: Coaching by Gerr als eerste implementatie van het generieke platform, zonder maatwerk.
-- [ ] Tenantbranding (logo, kleuren) vastleggen; logo-opslag vereist bestandsopslag (zie afhankelijkheid).
-- [ ] Tenantisolatietests en catalogustest (RLS aanwezig op elke tenanttabel) in CI.
+- [ ] Tenantbranding: primaire kleur instellen in de Control Plane en afgeleide tokens via de API leveren (D-116, D-119, D-126). Logo volgt in P2.
+- [ ] Tenantisolatietests en catalogustest (RLS aanwezig op elke tenanttabel) in CI. *Stand P1.1:* catalogustest en isolatietests draaien in CI (job `database`) voor de module Tenants; uitbreiden voor elke nieuwe tenanttabel en elk endpoint.
 
-**Afhankelijkheden.** P0. Object-storage-keuze. Bestandsopslag voor het logo: de Files-module is volgens het fundament onderdeel van P2 ("bestanden"); een minimale Files-basis (voorstel) of uitstel van het logo naar P2 moet worden beslist.
+**Afhankelijkheden.** P0. Het logo is uitgesteld naar P2, samen met Files (D-116); P1 heeft geen bestandsopslag nodig.
 
 **Oplevering.** SaaS Control Plane: ondernemingsbeheer, accounts, rollen, modules, abonnementen; werkende afzonderlijke accounts per onderneming.
 
@@ -142,6 +142,7 @@ De volledige set is bindend vanaf het moment dat de betreffende resource bestaat
 - [ ] Tabellen uit 4.2: `clients`, `client_profiles`, `client_goals`, `client_intakes`, `intake_answers`, `client_notes`, `client_documents`, `client_preferences`, `client_consents`, `client_status_history`.
 - [ ] Intakeformulieren en antwoorden; doelstellingen; coachnotities (alleen voor de trainer zichtbaar).
 - [ ] Files-module: `file_assets`, `file_access_grants`; privé object storage, ondertekende URL's, autorisatiecontrole per bestand.
+- [ ] Logo-upload voor tenantbranding, op de Files-module (D-116).
 - [ ] Klantaccount koppelen aan het klantdossier (uitnodiging van de klant door de trainer; klanten sluiten niet zelfstandig een pakket af en boeken niet zelfstandig).
 - [ ] Pakketten (D-117): tabellen `coaching_packages` en `client_packages`; de trainer definieert pakketten (naam, prijs, looptijd, omschrijving) en koppelt ze aan klanten. De klant sluit nooit zelf een pakket af. Factureren op basis van een pakket volgt in P7.
 - [ ] Planning en afspraken (D-114): tabel `appointments`; alleen de trainer maakt en wijzigt afspraken, de klant ziet ze alleen-lezen. Geen openbare boekingsagenda. Herinneringen via push (`appointment_reminders`) volgen met communicatie in P8.
@@ -340,7 +341,7 @@ Opmerking: "synchronisatie" krijgt in P3 een testbare vorm op API-niveau; de off
 - [ ] Productievalidatie: beveiligings- en privacycontrole (AVG, audit), load- en foutscenario's.
 - [ ] Opstellen van het deploymentproces met expliciete productiegoedkeuring (regel 3).
 
-**Afhankelijkheden.** P1 tot en met P8; besluit over database-HA; domeinnaam (D-101); eigen productiecluster (D-077).
+**Afhankelijkheden.** P1 tot en met P8; besluit over database-HA; definitief domein (D-101); eigen productiecluster (D-077).
 
 **Oplevering.** Integraties en productieherstel bewezen.
 

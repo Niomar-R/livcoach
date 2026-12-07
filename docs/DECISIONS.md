@@ -132,7 +132,18 @@ Bevestigd door de opdrachtgever op 7 december 2026. Waar een voorstel ongewijzig
 | D-076 | CI-runners | GitHub-hosted runners. Een self-hosted runner vraagt een wijziging in de deploymentrepository en volgt pas op verzoek. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §14 |
 | D-077 | Productiecluster | **Eigen Talos-cluster voor LivCoach-productie**, met Cilium, afdwingbare netwerkpolicies en off-site backup. Niet op de gedeelde OVH-node. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §2 |
 | D-078 | Geheimen | External Secrets Operator + Vault in het cluster, SOPS + age alleen voor Talos-bestanden, gelijk aan de bestaande werkwijze. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §9 |
-| D-082 | E-mail | Een externe transactionele maildienst met verwerking in de EU en een verwerkersovereenkomst, achter een adapter. De concrete dienst blijft open (D-110). | [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) |
+| D-082 | E-mail | Een externe maildienst met verwerking in de EU en een verwerkersovereenkomst, achter een adapter. De concrete dienst: D-110. | [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) |
+
+### 3.8 Vastgesteld bij de start van P1
+
+| Nr | Onderwerp | Beslissing | Uitgewerkt in |
+|---|---|---|---|
+| D-101 | Domeinnaam | **Voorlopig `livcoach.knowtech.nl`**; het definitieve domein volgt. Trainer Web op `<slug>.livcoach.knowtech.nl` (D-081), Control Plane op `admin.livcoach.knowtech.nl`, API op `api.livcoach.knowtech.nl`. Vraagt wildcard-DNS `*.livcoach.knowtech.nl` en een wildcard-certificaat. Slugs die met een vaste hostnaam botsen zijn gereserveerd. Het domein staat in configuratie, nergens in code. Het definitieve domein moet vóór de eerste storepublicatie vaststaan (P6), omdat deeplinks in gepubliceerde apps eraan vastzitten. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §16, [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §3 |
+| D-105 | Objectopslag | **SeaweedFS**, met versiebeheer en versleuteling aan de serverkant (sleutel uit Vault). De applicatie gebruikt alleen de S3-API. | [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §8 |
+| D-110 | E-maildienst | **Vimexx**, via SMTP achter de mailadapter. Vóór productie: verwerkersovereenkomst met Vimexx, SPF, DKIM en DMARC op het afzenddomein, verzendlimieten van het pakket gecontroleerd. Overstappen naar een andere dienst is een configuratiewijziging. | [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §12 |
+| D-116 | Fase van de huisstijl | **Kleuren in P1, logo in P2.** P1: primaire kleur instellen in de Control Plane en via de API leveren (D-126). P2: logo-upload samen met de Files-module. Geen bestandsbasis in P1. Toepassen in web en app in de fase die het scherm bouwt. | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) §3, [ROADMAP.md](ROADMAP.md) P1 |
+| D-119 | Tenantkleuren | **Alleen een primaire kleur.** Alle andere kleuren leidt het systeem af. Een accentkleur kan later worden toegevoegd zonder breuk. | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) §3.2 |
+| D-124 | Eigenaar van gedeelde tabellen | Twee nieuwe backendmodules. **Audit** is eigenaar van `audit_logs` en `security_events` (P1); andere modules schrijven via de interface van Audit. **Privacy** is eigenaar van `data_export_jobs` en `data_deletion_jobs` en vraagt elke module via een vaste interface om haar deel te exporteren of te wissen (vóór productie). | [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) §2.3 |
 
 ## 4. Vervangen
 
@@ -146,23 +157,17 @@ Bevestigd door de opdrachtgever op 7 december 2026. Waar een voorstel ongewijzig
 | Nr | Onderwerp | Toelichting | Uiterlijk |
 |---|---|---|---|
 | D-100 | Definitieve productnaam | Werknaam LivCoach (D-050). Hernoemen raakt package-scope, namespaces, bundle-identifiers en domein. | Vóór P6 (bundle-identifiers zijn na publicatie niet meer te wijzigen) |
-| D-101 | Domeinnaam | De vorm van tenant-adressen staat vast (D-081); de naam niet. | P1 |
 | D-102 | Betaalprovider | Bepaalt de invulling van `payment_methods` en de webhookverwerking. | P7 |
 | D-103 | Nederlandse btw- en factuurvalidatie | Wettelijke factuureisen, btw-tarieven, KOR, bewaarplicht. | P7 |
 | D-104 | Externe voedingsdatabron | Licentie moet commercieel hergebruik, opslag, afbeeldingen en barcodes toestaan. | P4 |
-| D-105 | Object-storage-oplossing | S3-compatible en self-hosted staat vast (D-030). Kandidaten geverifieerd op 7 december 2026. Voorstel: **SeaweedFS** (Apache 2.0, versiebeheer, versleuteling met Vault). Garage valt af op versiebeheer, MinIO community op onderhoud, Ceph op beheerlast. Zie [INFRASTRUCTURE.md](INFRASTRUCTURE.md) §8. | Vóór P2 |
 | D-106 | Database-HA | Enkelvoudige instantie met PITR of een replicatieopstelling. | Vóór productie |
 | D-107 | Publicatieaccounts iOS en Android | Apple Developer- en Google Play-account op naam van het platform, niet van een onderneming. | P6 |
 | D-108 | Abonnementsprijzen | Vulling van `subscription_plans`. | Vóór commerciële lancering |
-| D-110 | E-maildienst | Soort staat vast (D-082); de concrete dienst niet. | P1 |
 | D-112 | Bewaartermijnen | Per gegevenssoort, inclusief de fiscale bewaarplicht voor facturen tegenover verwijderverzoeken. Zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). | Vóór productie |
 | D-113 | Meerdere trainers per onderneming | Uitgesteld als functionaliteit (D-018). Het rollenmodel houdt er rekening mee; de zichtbaarheid van klanten tussen trainers is niet uitgewerkt. | Business-uitbreiding |
 | D-115 | Trainer-dashboard | Geen inhoud of fase in de bron. Aanname: eenvoudige basis vanaf P2. | P2 |
-| D-116 | Fase van de huisstijl | MVP-verplicht, geen fase in de bron. Aanname: instellen in P1, toepassen in web en app in de fase die het scherm bouwt. | P1 |
-| D-119 | Tenantkleuren | De bron noemt "kleuren", het datamodel alleen `primary_color`. Aanname in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md): primaire kleur verplicht, accentkleur optioneel. | P1 |
 | D-122 | Afbakening voedingsbron | Voorstel in [ROADMAP.md](ROADMAP.md): P4 bouwt de drie lagen, de adapter en één bron. | P4 |
 | D-123 | Betekenis van "kern-MVP" | De bron gebruikt de term zonder definitie; hij bepaalt wat vóór de eerste ingebruikname af moet zijn. | P6 |
-| D-124 | Eigenaar van gedeelde tabellen | Welke backendmodule eigenaar is van `audit_logs`, `security_events`, `data_export_jobs` en `data_deletion_jobs`. Voorstel in [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md). | P1 |
 | D-125 | Terugkerende facturen | Mogelijk gemaakt door pakketten (D-117). Automatisch periodiek factureren of handmatig per periode. | P7 |
 
 ## 6. Wijzigingslog
@@ -172,3 +177,5 @@ Bevestigd door de opdrachtgever op 7 december 2026. Waar een voorstel ongewijzig
 | 2026-12-07 | Register aangemaakt in P0. D-001 tot en met D-039 overgenomen uit de bron. D-050 tot en met D-054 bevestigd. D-060 tot en met D-078 als voorstel vastgelegd. |
 | 2026-12-07 | Opdrachtgever heeft beslist: D-060 tot en met D-078 vastgesteld; D-075 als facturatie vóór communicatie. Nieuw: D-080 (volledig native apps, vervangt D-026 en D-109), D-081 (subdomein), D-082 (EU-maildienst). Besloten uit open punten: D-111 (nooit), D-114 (planning in P2), D-117 (pakketentiteit), D-118 (tab verbergen), D-120 (harde blokkade), D-121 (niets zichtbaar). D-105 wordt eerst onderzocht. Nieuw open punt D-125. |
 | 2026-12-07 | D-105 onderzocht: voorstel SeaweedFS, nog niet vastgesteld. D-126 (API levert afgeleide tenanttokens) en D-127 (tabs van uitgeschakelde modules verdwijnen) vastgesteld. |
+| 2026-12-07 | Start P1. Vastgesteld: D-101 (voorlopig `livcoach.knowtech.nl`), D-105 (SeaweedFS), D-110 (Vimexx via SMTP), D-116 (kleuren P1, logo P2), D-119 (alleen primaire kleur), D-124 (modules Audit en Privacy). |
+| 2026-12-07 | P1.1 databasefundament gebouwd, uitwerking binnen D-061, D-062 en D-064 (geen nieuwe beslissing): `withTenant`-wrapper in `@livcoach/database` in plaats van een Prisma-clientextensie (ruwe client niet beschikbaar voor modules); `livcoach_platform` krijgt per tabel een eigen policy `platform_manage` plus expliciete grants; opzoekfuncties vóór login met een leesbeleid voor de functie-eigenaar; `down.sql` per migratie. Zie [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3 en §12. |

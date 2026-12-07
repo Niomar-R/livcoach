@@ -35,3 +35,50 @@ jobs:
       - run: pnpm test
 
       - run: pnpm build
+
+  # Databasetests: echte PostgreSQL, als livcoach_app/livcoach_platform (geen mocks).
+  # Catalogustest, tenantisolatietests en migratietest (up -> down -> up); zie database/README.md.
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: livcoach
+          POSTGRES_PASSWORD: livcoach_dev
+          POSTGRES_DB: livcoach
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U livcoach -d livcoach"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL_MIGRATE: postgresql://livcoach_owner:livcoach_owner_dev@127.0.0.1:5432/livcoach
+      DATABASE_URL_APP: postgresql://livcoach_app:livcoach_app_dev@127.0.0.1:5432/livcoach
+      DATABASE_URL_PLATFORM: postgresql://livcoach_platform:livcoach_platform_dev@127.0.0.1:5432/livcoach
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Dezelfde rollen als lokaal (bij docker compose wordt dit script automatisch uitgevoerd).
+      - name: Databaserollen aanmaken
+        run: >-
+          psql "postgresql://livcoach:livcoach_dev@127.0.0.1:5432/livcoach"
+          -v ON_ERROR_STOP=1 -f infrastructure/docker/postgres/init/01-roles.sql
+
+      - name: Migraties uitvoeren (als livcoach_owner)
+        run: pnpm --filter @livcoach/database migrate:deploy
+
+      - name: Databasetests
+        run: pnpm --filter @livcoach/database test:db

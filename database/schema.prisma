@@ -1,4 +1,6 @@
-// P0: bewust nog geen modellen.
+// Modellen per module. Tabelnamen en kolommen: snake_case via @@map/@map (DATABASE_DESIGN.md §2).
+// RLS, CHECK-constraints, grants en functies staan als ruwe SQL in de migratie (Prisma kan ze
+// niet modelleren). IDs zijn UUIDv7, door de applicatie (Prisma) gegenereerd (D-064): geen DB-default.
 generator client {
   provider = "prisma-client"
   output   = "./generated"
@@ -6,4 +8,51 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// Module Tenants. Soort: platform-tabel met eigen-rij-RLS (zie DATABASE_DESIGN.md §3 en §4).
+model Tenant {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  slug      String   @unique
+  loginCode String   @unique @map("login_code")
+  status    String   @default("pending")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  settings TenantSetting[]
+  branding TenantBranding?
+
+  @@map("tenants")
+}
+
+// Soort: tenant.
+model TenantSetting {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String
+  value     Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+  @@map("tenant_settings")
+}
+
+// Soort: tenant. Eén rij per onderneming. `logo_file_id` heeft bewust geen FK: Files komt in P2 (D-116).
+model TenantBranding {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @unique @map("tenant_id") @db.Uuid
+  primaryColor String   @map("primary_color")
+  logoFileId   String?  @map("logo_file_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("tenant_branding")
 }

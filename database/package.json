@@ -4,16 +4,30 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "prisma validate",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "generate": "prisma generate",
+    "build": "prisma generate && prisma validate",
+    "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --passWithNoTests",
+    "test": "prisma generate && vitest run --passWithNoTests",
+    "test:db": "prisma generate && vitest run -c vitest.db.config.ts",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:down": "tsx scripts/migrate-down.ts",
     "prisma": "prisma"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
     "prisma": "7.10.1",
+    "tsx": "4.23.15",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1"
+  },
+  "exports": {
+    ".": "./src/index.ts"
   }
 }

@@ -40,12 +40,11 @@ Componenten lezen uitsluitend laag 3 en laag 2. Laag 1 is niet rechtstreeks in c
 
 ### 3.2 Tenantinvoer en afgeleide tokens
 
-De tenant levert een beperkte invoer. Alle verdere tokens worden door het systeem afgeleid, niet door de tenant ingesteld. Het datamodel (`tenant_branding`) kent in het productfundament minimaal logo en `primary_color`; uitbreiding voor aanvullende kleuren en afbeeldingen wordt vastgelegd in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+De tenant levert een beperkte invoer. Alle verdere tokens worden door het systeem afgeleid, niet door de tenant ingesteld. De tenant kiest alleen een primaire kleur (D-119). Kleuren worden ingesteld vanaf P1, het logo vanaf P2 samen met de Files-module (D-116).
 
 | Tenantinvoer | Afgeleide tokens |
 |---|---|
 | Primaire kleur | `color.action.primary` en toestanden (hover, pressed, disabled, focus), `color.action.on-primary` (tekst of icoon op de primaire kleur, automatisch zwart of wit gekozen op basis van contrast), een tekstvariant `color.brand.text` voor links en accenttekst op neutrale achtergronden (zo nodig donkerder of lichter gemaakt), een achtergrondtint `color.brand.subtle` |
-| Accentkleur (optioneel, zie Open punten) | `color.accent.*` met dezelfde afleidingsregels |
 | Logo | `brand.logo.light` en `brand.logo.dark` (varianten voor lichte en donkere achtergrond), `brand.logo.mark` (compacte variant) indien aangeleverd |
 | Afbeeldingen | `brand.image.login-hero`, `brand.image.home-banner` (plaatsen, zie hoofdstuk 5) |
 
@@ -84,7 +83,7 @@ Het pakket bevat geen bedrijfslogica en geen merk van een specifieke tenant. De 
 |---|---|---|
 | Logo | Ja | Toegestane bestandstypen en maximale grootte; bij voorkeur een vectorformaat of een afbeelding met minimale resolutie; een variant voor donkere achtergrond is optioneel; wordt weergegeven in vaste kaders (zie 5.3). |
 | Primaire kleur | Ja | Moet voldoen aan de validatie in hoofdstuk 6; afgeleide kleuren worden door het systeem berekend. |
-| Accentkleur | Open | Het productfundament noemt "kleuren" (meervoud) maar het datamodel kent alleen `primary_color`; zie Open punten. |
+| Accentkleur | Nee (D-119) | Kan later worden toegevoegd zonder breuk; tot dan wordt elke accentkleur afgeleid van de primaire kleur. |
 | Afbeeldingen | Ja, op vaste plaatsen | Beperkt tot gedefinieerde slots (bijvoorbeeld loginscherm, home-banner), met vaste verhoudingen, maximale grootte en inhoudsregels. |
 | Weergavenaam van de onderneming | Ja | Als tekstalternatief of naast het logo; lengte beperkt. |
 
@@ -188,7 +187,7 @@ Het ontwerp volgt WCAG 2.2 niveau AA als minimum voor web en mobiel. Of een form
 | Nr. | Onderwerp | Toelichting en aanname |
 |---|---|---|
 | 1 | Platformmerk | Het merk (naam, logo, kleuren, typografie) bestaat nog niet; hier is niets verzonnen. LivCoach is een werknaam. De definitieve naam en het domein zijn open. |
-| 2 | Aanvullende tenantkleuren (D-119) | Het fundament noemt "kleuren", het datamodel alleen `primary_color`. Aanname: in de MVP alleen primaire kleur, accentkleur optioneel. Te beslissen met [DATABASE_DESIGN.md](DATABASE_DESIGN.md). |
+| 2 | Aanvullende tenantkleuren | Besloten (D-119): alleen een primaire kleur. |
 | 3 | Dark mode in de MVP | Niet vastgelegd; hoofdstuk 6 is zo opgezet dat het later kan worden toegevoegd. |
 | 4 | Afbeeldingsslots | Aantal, plaats en afmetingen worden bij de implementatie vastgesteld. |
 | 5 | Publieke levering van brandingbestanden | Het loginscherm vraagt branding voor aanmelding; of die bestanden publiek (niet-raadbaar) of via een tijdelijke URL worden geleverd, hoort bij [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). |
