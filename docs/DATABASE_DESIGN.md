@@ -1,6 +1,6 @@
 # Databaseontwerp
 
-Dit document beschrijft het datamodel van LivCoach: conventies, tenantisolatie, alle tabellen per domein en de constraints die de belangrijkste bedrijfsregels afdwingen. Het is een ontwerp. In P0 zijn geen tabellen aangemaakt; elke fase maakt de tabellen van zijn eigen domein aan volgens dit document. Gebouwd: de module Tenants (`tenants`, `tenant_settings`, `tenant_branding`, migratie `20261207085339_tenants`, P1).
+Dit document beschrijft het datamodel van LivCoach: conventies, tenantisolatie, alle tabellen per domein en de constraints die de belangrijkste bedrijfsregels afdwingen. Het is een ontwerp. In P0 zijn geen tabellen aangemaakt; elke fase maakt de tabellen van zijn eigen domein aan volgens dit document. Gebouwd: de module Tenants (`tenants`, `tenant_settings`, `tenant_branding`, migratie `20261207085339_tenants`, P1.1) en in P1.2 Audit (`audit_logs`, `security_events`, migratie `20261207120000_audit`), Identity (`users`, `roles`, `user_roles`, `user_sessions`, `password_reset_tokens`, `tenant_invitations`, `platform_admins`, `platform_admin_sessions`, migratie `20261207120100_identity`) en de outbox (`outbox_events`, migratie `20261207120200_outbox`).
 
 Bron: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFUNDAMENT.md), hoofdstuk 4. Onderdelen die verder gaan dan de bron zijn voorstellen en staan met hun nummer in [DECISIONS.md](DECISIONS.md).
 
@@ -40,15 +40,31 @@ Bron: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFUNDAMENT.md), hoofdstuk 4. Onderde
 | `livcoach_owner` | Alleen migraties | Eigenaar van alle objecten. Wordt niet door de draaiende applicatie gebruikt. |
 | `livcoach_app` | API en workers | `SELECT/INSERT/UPDATE/DELETE` op tabellen. Geen DDL, geen `BYPASSRLS`, geen eigenaarschap. |
 | `livcoach_platform` | Control Plane | Rechten op platformtabellen en op beheergegevens van ondernemingen. Geen rechten op dossier-, trainings-, voedings-, voortgangs-, communicatie- en financiële tabellen van ondernemingen (D-016, D-061). |
+| `livcoach_worker` | Alleen de outbox-relay in `services/workers` (D-128) | Geen enkele tabelgrant; alleen `EXECUTE` op `claim_outbox_events` en `mark_outbox_events_processed`. |
 | `livcoach_readonly` | Backupcontrole en monitoring | Alleen wat voor die taak nodig is. |
 
-**Zoals gebouwd (P1).** Lokaal en in CI maakt `infrastructure/docker/postgres/init/01-roles.sql` de vier rollen aan (alleen ontwikkelwachtwoorden); productie maakt ze via de infrastructuur aan. `livcoach_owner` bezit database en schema `public`; `PUBLIC` heeft geen `CREATE` en geen `CONNECT`. Geen van de andere rollen is superuser, heeft `BYPASSRLS`, `CREATEDB` of `CREATEROLE` (de eigenaar heeft `CREATEDB` alleen lokaal en in CI voor de shadow-database en de migratietest). Rechten worden **expliciet per tabel per rol in de migratie** gegeven; er zijn geen `DEFAULT PRIVILEGES`, zodat een nieuwe tabel nooit automatisch voor `livcoach_platform` leesbaar is.
+**Zoals gebouwd (P1).** Lokaal en in CI maakt `infrastructure/docker/postgres/init/01-roles.sql` de vijf rollen aan (alleen ontwikkelwachtwoorden); productie maakt ze via de infrastructuur aan. `livcoach_owner` bezit database en schema `public`; `PUBLIC` heeft geen `CREATE` en geen `CONNECT`. Geen van de andere rollen is superuser, heeft `BYPASSRLS`, `CREATEDB` of `CREATEROLE` (de eigenaar heeft `CREATEDB` alleen lokaal en in CI voor de shadow-database en de migratietest). Rechten worden **expliciet per tabel per rol in de migratie** gegeven; er zijn geen `DEFAULT PRIVILEGES`, zodat een nieuwe tabel nooit automatisch voor `livcoach_platform` leesbaar is.
 
 | Tabel | `livcoach_app` | `livcoach_platform` | `livcoach_readonly` |
 |---|---|---|---|
 | `tenants` | `SELECT` (alleen eigen rij) | `SELECT, INSERT, UPDATE` | geen |
 | `tenant_settings` | `SELECT, INSERT, UPDATE, DELETE` | `SELECT, INSERT, UPDATE, DELETE` | geen |
 | `tenant_branding` | `SELECT` | `SELECT, INSERT, UPDATE` | geen |
+
+Toegevoegd in P1.2 (alle rechten expliciet in de migratie van de tabel; `livcoach_readonly` heeft op geen van deze tabellen rechten):
+
+| Tabel | `livcoach_app` | `livcoach_platform` |
+|---|---|---|
+| `audit_logs`, `security_events` | `SELECT, INSERT` (alleen eigen rijen) | `SELECT, INSERT` (alle rijen, ook zonder `tenant_id`) |
+| `users` | `SELECT, INSERT, UPDATE` | kolom `SELECT` op `id, tenant_id, email, email_normalized, status, last_login_at, created_at, updated_at`; `UPDATE` alleen op `status, updated_at`. Geen `password_hash`, geen `INSERT`, geen `DELETE`. |
+| `roles` | `SELECT, INSERT, UPDATE` | geen (systeemrollen via `create_system_roles`, alleen platformrol) |
+| `user_roles` | `SELECT, INSERT, DELETE` | geen |
+| `user_sessions` | `SELECT, INSERT, UPDATE` | kolom `SELECT` op alles behalve de tokenhashes; `UPDATE` alleen op `revoked_at, revoked_reason` |
+| `password_reset_tokens`, `tenant_invitations` | `SELECT, INSERT, UPDATE` | geen |
+| `outbox_events` | `SELECT, INSERT` (eigen rijen); verwerken alleen via de functies van `livcoach_worker` | geen |
+| `platform_admins`, `platform_admin_sessions` | geen | `SELECT, INSERT, UPDATE` |
+
+De platformrol heeft hiermee precies de beheertabellen (`tenants`, `tenant_settings`, `tenant_branding`, `users` en `user_sessions` kolombeperkt, de twee platformtabellen, de twee auditlogtabellen) en geen enkele dossiertabel; de isolatietests bewaken de exacte lijst. Een eigenaar en een platformbeheerder kunnen een account niet verwijderen (fysiek verwijderen loopt via `data_deletion_jobs`).
 
 `tenants` en `tenant_branding` worden door de applicatierol niet geschreven: een onderneming wordt gesloten (status `closed`), niet verwijderd, en de huisstijl wordt in de Control Plane ingesteld (D-116).
 
@@ -71,6 +87,8 @@ Zoals gebouwd is de policy beperkt tot de applicatierol (`... FOR ALL TO livcoac
 
 **Platformpolicies (D-061).** `livcoach_platform` krijgt per tabel een aparte policy `platform_manage` (`FOR ALL TO livcoach_platform USING (true) WITH CHECK (true)`) op uitsluitend `tenants`, `tenant_settings` en `tenant_branding`: beheer van alle ondernemingen, zonder tenantcontext. Welke werkwoorden zijn toegestaan bepalen de `GRANT`s hierboven; de policy beperkt dus niet zelf. Dit is geen toegang tot dossiers: een dossiertabel krijgt geen grant en geen platformpolicy. De isolatietests controleren dat de platformrol op geen enkele andere tabel rechten heeft.
 
+Op de nieuwe tabellen geldt: `users`, `roles`, `user_roles`, `user_sessions`, `password_reset_tokens` en `tenant_invitations` hebben `tenant_isolation` (alle werkwoorden, alleen `livcoach_app`) plus voor `users` en `user_sessions` een `platform_manage`-policy die de kolomgrants van de platformrol toelaat. `audit_logs`, `security_events` en `outbox_events` (gemengd, `tenant_id` optioneel) hebben aparte policies per werkwoord: `tenant_select` en `tenant_insert` voor de applicatierol (alleen `tenant_id = context`; een rij zonder `tenant_id` is voor de applicatierol onzichtbaar en niet te schrijven) en, voor audit en beveiligingsgebeurtenissen, `platform_select` en `platform_insert`. De platformtabellen `platform_admins` en `platform_admin_sessions` hebben geen `tenant_id` en geen RLS (soort Platform); alleen `livcoach_platform` heeft grants. `audit_logs` en `security_events` zijn append-only: geen `UPDATE`- of `DELETE`-grant voor welke rol ook, en een trigger weigert wijzigen, verwijderen en `TRUNCATE` ook voor de tabeleigenaar.
+
 Als de instelling ontbreekt of leeg is, levert de vergelijking `NULL` op en geeft de policy geen enkele rij terug. Ontbrekende context faalt dus dicht. De `nullif` is nodig omdat een instelling die eerder in de sessie lokaal is gezet daarna een lege tekenreeks teruggeeft in plaats van `NULL`.
 
 ### 3.3 Tenantcontext vanuit de applicatie
@@ -82,6 +100,7 @@ Als de instelling ontbreekt of leeg is, levert de vergelijking `NULL` op en geef
 - Workers zetten dezelfde context per job. Een job draagt de `tenant_id` expliciet in zijn payload.
 - Het opzoeken van een onderneming vóór het inloggen (op basis van code of slug) gebeurt via een `SECURITY DEFINER`-functie die alleen id, status en openbare brandinggegevens teruggeeft. De applicatierol krijgt geen brede leestoegang tot `tenants`.
   Zoals gebouwd: `lookup_tenant_by_slug(text)` en `lookup_tenant_by_login_code(text)` geven uitsluitend `id`, `name`, `status`, `primary_color` terug (ook voor `suspended` en `closed`; de aanroeper beslist), met vaste `search_path = pg_catalog, pg_temp` en gekwalificeerde namen. `EXECUTE` is van `PUBLIC` ingetrokken en alleen aan `livcoach_app` gegeven (`AppDatabase.lookupTenant`). Omdat de tabellen `FORCE ROW LEVEL SECURITY` hebben, krijgt de functie-eigenaar `livcoach_owner` op `tenants` en `tenant_branding` een uitsluitend lezende policy `lookup_definer_select`; migraties lezen deze tabellen niet. De slug wordt vergeleken na `lower(btrim())`, de ondernemingscode exact na `btrim()`.
+  Daarbij in P1.2: `lookup_invitation_by_token_hash(text)` (uitnodiging vóór het inloggen: onderneming, naam, status, kleur, e-mailadres, rolsleutel, vervaldatum; alleen voor een uitnodiging die niet is geaccepteerd, ingetrokken of verlopen; `EXECUTE` voor `livcoach_app`), `create_system_roles(uuid)` (maakt `owner`, `trainer` en `client` aan voor een nieuwe onderneming, idempotent; **alleen** `EXECUTE` voor `livcoach_platform`, want de functie schrijft voor een willekeurige `tenant_id` en zou voor de applicatierol de RLS omzeilen; `PlatformDatabase.createSystemRoles`) en voor de outbox-relay `claim_outbox_events(int)` en `mark_outbox_events_processed(uuid[])` (**alleen** `EXECUTE` voor `livcoach_worker`, D-128: de API-rol kan geen events van andere ondernemingen claimen of markeren; `WorkerDatabase.processOutbox` roept beide aan in één transactie). Allemaal `SECURITY DEFINER` met vaste `search_path`, `EXECUTE` van `PUBLIC` ingetrokken; de eigenaar heeft op de betrokken tabellen een eigen, beperkte policy (`lookup_definer_select`, `provision_definer_insert`, `relay_definer_select/update`). `livcoach_worker` heeft naast `CONNECT` en `USAGE` op het schema geen enkel recht; tenantwerk van workers loopt via `withTenant` als `livcoach_app`.
 
 ### 3.4 Soorten tabellen
 
@@ -104,19 +123,19 @@ Gemengde tabellen (D-065) zijn bibliotheken: het platform levert een basisset, e
 | Tabel | Soort | Kernvelden | Constraints en opmerkingen |
 |---|---|---|---|
 | `tenants` | Platform | `id`, `name`, `slug`, `login_code`, `status` | `slug` en `login_code` uniek. Status: `pending`, `active`, `suspended`, `closed` (standaard `pending`). `slug` is één DNS-label (`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`) en niet `admin`, `api`, `www`, `app`, `mail` of `static`. RLS: een onderneming ziet alleen zichzelf; platformbeheer ziet alles (§3.2). |
-| `users` | Tenant | `id`, `tenant_id`, `email`, `email_normalized`, `password_hash`, `status`, `last_login_at` | `UNIQUE (tenant_id, email_normalized)`. Geen uniciteit op e-mail alleen (D-003). |
-| `roles` | Tenant | `id`, `tenant_id`, `key`, `name`, `is_system` | `UNIQUE (tenant_id, key)`. Systeemrollen worden bij het aanmaken van een onderneming aangemaakt. |
+| `users` | Tenant | `id`, `tenant_id`, `email`, `email_normalized`, `password_hash`, `status`, `last_login_at` | `UNIQUE (tenant_id, email_normalized)`. Geen uniciteit op e-mail alleen (D-003). Status: `active`, `deactivated`; `CHECK` dat `email_normalized = lower(btrim(email))`. |
+| `roles` | Tenant | `id`, `tenant_id`, `key`, `name`, `is_system` | `UNIQUE (tenant_id, key)`. Systeemrollen worden bij het aanmaken van een onderneming aangemaakt (`create_system_roles`); een trigger weigert verwijderen en hernoemen ervan. |
 | `permissions` | Platform | `id`, `code`, `module_key` | `code` uniek. Vaste lijst, beheerd via migraties. |
 | `role_permissions` | Tenant | `tenant_id`, `role_id`, `permission_id` | Toevoeging (D-072): de bron noemt geen koppeling tussen rollen en rechten. |
-| `user_roles` | Tenant | `tenant_id`, `user_id`, `role_id` | Primaire sleutel op de combinatie. |
-| `tenant_invitations` | Tenant | `id`, `tenant_id`, `email`, `role_id`, `client_id`, `token_hash`, `expires_at`, `accepted_at` | Toevoeging (D-072). Eenmalig bruikbaar. |
+| `user_roles` | Tenant | `id`, `tenant_id`, `user_id`, `role_id` | Zoals gebouwd: eigen `id` (anders faalt `UNIQUE (tenant_id, id)`, D-063) plus `UNIQUE (tenant_id, user_id, role_id)`; samengestelde FK's naar `users` en `roles`. |
+| `tenant_invitations` | Tenant | `id`, `tenant_id`, `email`, `email_normalized`, `role_id`, `client_id`, `token_hash`, `invited_by`, `expires_at`, `accepted_at`, `revoked_at` | Toevoeging (D-072). Eenmalig bruikbaar. `token_hash` globaal uniek (opzoeken vóór het inloggen); samengestelde FK naar `roles`; `client_id` zonder FK tot `clients` bestaat (P2); niet tegelijk geaccepteerd en ingetrokken. |
 | `subscription_plans` | Platform | `id`, `name`, `price_cents`, `currency`, `billing_period`, `limits` | |
 | `subscriptions` | Tenant | `tenant_id`, `plan_id`, `status`, `current_period_start`, `current_period_end` | Schrijven alleen via platformbeheer. |
 | `module_entitlements` | Tenant | `tenant_id`, `module_key`, `enabled`, `enabled_by_plan` | `UNIQUE (tenant_id, module_key)`. Een module is actief als het abonnement hem toestaat en de onderneming hem niet heeft uitgeschakeld. |
 | `tenant_settings` | Tenant | `id`, `tenant_id`, `key`, `value` (`jsonb`) | `UNIQUE (tenant_id, key)`, `UNIQUE (tenant_id, id)`. |
 | `tenant_branding` | Tenant | `id`, `tenant_id`, `logo_file_id`, `primary_color` | Eén rij per onderneming (`UNIQUE (tenant_id)`). `primary_color` is `#RRGGBB` (CHECK); `logo_file_id` is `uuid NULL` zonder foreign key tot Files bestaat (P2, D-116). Zie [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). |
-| `platform_admins` | Platform | `id`, `email`, `password_hash`, `mfa_secret`, `status` | Toevoeging (D-061). Volledig gescheiden van `users`. |
-| `platform_admin_sessions` | Platform | `id`, `platform_admin_id`, `token_hash`, `expires_at` | Toevoeging (D-061). |
+| `platform_admins` | Platform | `id`, `email`, `email_normalized`, `password_hash`, `mfa_secret`, `mfa_last_step`, `status`, `last_login_at` | Toevoeging (D-061). Volledig gescheiden van `users`. `mfa_secret` is versleuteld (AES-256-GCM, `CHECK` op de prefix `v1:`); `mfa_last_step` voorkomt hergebruik van een TOTP-code. |
+| `platform_admin_sessions` | Platform | `id`, `platform_admin_id`, `refresh_token_hash`, `previous_refresh_token_hash`, `rotation_count`, `expires_at`, `absolute_expires_at`, `revoked_at`, `revoked_reason` | Toevoeging (D-061). Zelfde ontwerp als `user_sessions` (§11). |
 
 De facturatie van het platform aan ondernemingen (Control Plane, module Facturatie) is een apart onderwerp van de facturatie van een onderneming aan haar klanten. De tabellen daarvoor worden vastgesteld samen met D-108.
 
@@ -264,14 +283,14 @@ Onveranderlijkheid wordt in de database afgedwongen: een trigger weigert `UPDATE
 |---|---|---|---|
 | `file_assets` | Tenant | `id`, `storage_key`, `mime_type`, `size_bytes`, `checksum`, `owner_module`, `uploaded_by` | `storage_key` begint met de `tenant_id`. Geen openbare URL in de database (D-030). |
 | `file_access_grants` | Tenant | `file_id`, `user_id` of `role_id`, `expires_at` | |
-| `audit_logs` | Tenant, `tenant_id` optioneel | `actor_type`, `actor_id`, `action`, `target_type`, `target_id`, `metadata`, `occurred_at` | Alleen toevoegen. Platformacties hebben geen `tenant_id` en zijn alleen zichtbaar voor platformbeheer. |
-| `user_sessions` | Tenant | `user_id`, `refresh_token_hash`, `device`, `expires_at`, `revoked_at` | |
-| `password_reset_tokens` | Tenant | `user_id`, `token_hash`, `expires_at`, `used_at` | |
-| `security_events` | Tenant, `tenant_id` optioneel | `event_type`, `user_id`, `ip`, `occurred_at` | Mislukte logins, geblokkeerde toegang, hergebruik van tokens. |
+| `audit_logs` | Gemengd, `tenant_id` optioneel | `actor_type` (`user`, `platform_admin`, `system`), `actor_id`, `action`, `target_type`, `target_id`, `metadata`, `ip`, `request_id`, `occurred_at` | Alleen toevoegen (grants, RLS en trigger). Platformacties hebben geen `tenant_id` en zijn alleen zichtbaar voor platformbeheer. |
+| `user_sessions` | Tenant | `user_id`, `refresh_token_hash`, `previous_refresh_token_hash`, `rotated_at`, `rotation_count`, `device`, `ip`, `last_used_at`, `expires_at`, `absolute_expires_at`, `revoked_at`, `revoked_reason` | Alleen hashes (SHA-256) van het huidige en vorige verversingstoken; `expires_at` is de rollende grens en mag de absolute grens niet overschrijden (`CHECK`). Samengestelde FK naar `users`. |
+| `password_reset_tokens` | Tenant | `user_id`, `token_hash`, `expires_at`, `used_at` | `UNIQUE (tenant_id, token_hash)`. `used_at` betekent gebruikt of vervangen door een nieuw verzoek. |
+| `security_events` | Gemengd, `tenant_id` optioneel | `event_type`, `actor_type`, `user_id`, `ip`, `metadata`, `occurred_at` | Mislukte logins, geblokkeerde toegang, hergebruik van tokens, rate limiting. Alleen toevoegen, zoals `audit_logs`. |
 | `data_export_jobs` | Tenant | `client_id`, `status`, `file_id`, `requested_by` | Inzageverzoeken. |
 | `data_deletion_jobs` | Tenant | `client_id`, `status`, `scope`, `requested_by`, `completed_at` | Verwijderverzoeken. |
 | `idempotency_keys` | Tenant | `key`, `endpoint`, `request_hash`, `response`, `expires_at` | Toevoeging (D-072). `UNIQUE (tenant_id, endpoint, key)`. |
-| `outbox_events` | Tenant, `tenant_id` optioneel | `event_type`, `payload`, `created_at`, `processed_at` | Toevoeging (D-072, D-073). |
+| `outbox_events` | Gemengd, `tenant_id` optioneel | `id`, `tenant_id`, `event_type`, `version`, `payload`, `created_at`, `processed_at` | Toevoeging (D-072, D-073). Zie [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) §3.3. Geheimen voor de consument staan versleuteld in `payload.secret` en worden bij verwerken verwijderd. Applicatierol: alleen `SELECT, INSERT` op eigen rijen; verwerken door `livcoach_worker` via `claim_outbox_events` en `mark_outbox_events_processed`. |
 
 ## 12. Migraties
 

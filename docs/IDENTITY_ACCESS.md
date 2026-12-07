@@ -1,6 +1,6 @@
 # Identiteit en toegang
 
-Dit document beschrijft hoe accounts, inloggen, sessies, rollen en rechten werken in LivCoach. Het is een ontwerp voor fase P1. Onderdelen die verder gaan dan de bron zijn voorstellen; hun nummer verwijst naar [DECISIONS.md](DECISIONS.md).
+Dit document beschrijft hoe accounts, inloggen, sessies, rollen en rechten werken in LivCoach. Het is een ontwerp voor fase P1; §12 beschrijft wat er in P1.2 is gebouwd. Onderdelen die verder gaan dan de bron zijn voorstellen; hun nummer verwijst naar [DECISIONS.md](DECISIONS.md).
 
 Bron: [bron/PRODUCTFUNDAMENT.md](bron/PRODUCTFUNDAMENT.md), hoofdstukken 1.1, 2 en 4.1. De tabellen staan in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §4 en §11.
 
@@ -139,6 +139,7 @@ De modulesleutels volgen de backendmodules: `crm`, `training`, `nutrition`, `pro
 - Platformbeheerders staan in `platform_admins`, niet in `users`. Ze hebben geen `tenant_id` en kunnen niet inloggen in Trainer Web of de app.
 - Ze loggen in op de Control Plane, met verplichte tweestapsverificatie en kortere sessies dan gewone gebruikers.
 - De Control Plane gebruikt de databaserol `livcoach_platform`. Die rol heeft geen rechten op de tabellen met dossier-, trainings-, voedings-, voortgangs-, communicatie- en financiële gegevens van ondernemingen. De beperking uit D-016 is daarmee technisch afgedwongen en hangt niet af van applicatiecode.
+- Technisch (P1.2, zie [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.1): `livcoach_platform` leest van `users` alleen id, onderneming, e-mailadres, status en tijdstempels, en mag alleen `status` wijzigen (account blokkeren); van `user_sessions` leest het geen tokenhashes en mag het alleen `revoked_at` en `revoked_reason` zetten; het kan `audit_logs` en `security_events` lezen en toevoegen. Een wachtwoordherstel in gang zetten gebeurt via de interface van Identity (uitnodiging en herstel schrijven in de outbox van de onderneming), niet met directe toegang tot tokentabellen; dat endpoint volgt met de Control Plane.
 - Wat een platformbeheerder wel kan: ondernemingen aanmaken, activeren en blokkeren; abonnement en modules instellen; de eerste eigenaar uitnodigen; accounts van een onderneming blokkeren of een wachtwoordherstel in gang zetten; technische status en auditgegevens inzien.
 - Wat niet kan: klantdossiers, schema's, metingen, foto's, berichten of facturen van een onderneming lezen.
 - Tijdelijke ondersteuningstoegang tot een dossier bestaat niet en wordt niet gebouwd (D-111). Ondersteuning op inhoud loopt via de onderneming zelf.
@@ -175,5 +176,70 @@ Uit de roadmap, onderdeel tenantisolatie. Fase P1 is pas gereed als deze slagen 
 
 - Definitief domein (D-101); voorlopig `livcoach.knowtech.nl`.
 - Of tweestapsverificatie voor eigenaren verplicht wordt in plaats van beschikbaar.
-- Levensduur van tokens en sessies: vast te stellen bij de bouw in P1, met kortere waarden voor de Control Plane.
+- Levensduur van tokens en sessies: vastgesteld in P1.2, zie §12.2. Bij de eerste productie-uitrol te toetsen aan het gebruik.
+- Cookie- en CSRF-modus voor Trainer Web: volgt in P1.4 (P1.2 levert alleen bearer-tokens in de response).
+- Herstelcodes voor TOTP en TOTP voor eigenaren en trainers (D-069, "beschikbaar"): niet gebouwd in P1.2; een platformbeheerder die zijn authenticator kwijt is, wordt opnieuw aangemaakt via het CLI-script.
+- Grotere lijst met gelekte wachtwoorden (§12.3): de meegeleverde startlijst is beperkt.
 - Inloggen met passkeys als latere uitbreiding.
+
+## 12. Zoals gebouwd (P1.2)
+
+Module Identity (`apps/api/src/modules/identity`), Platform-identity (`.../platform-identity`) en Audit (`.../audit`). Tabellen en rechten: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3 en §4. RBAC-guards, `permissions` en `role_permissions` (laag 3 tot en met 5 van §7.1) volgen in P1.3; de globale guard doet laag 1 en 2.
+
+### 12.1 Endpoints
+
+Alle paden staan onder `/api/v1`. Tokens staan in de response (bearer); cookie- en CSRF-modus voor web volgt in P1.4. Alles is beschermd tenzij gemarkeerd als openbaar; een endpoint zonder declaratie vraagt dus een geldig token.
+
+| Methode en pad | Toegang | Doel |
+|---|---|---|
+| `POST /auth/tenant-lookup` | openbaar | `{ slug }` of `{ loginCode }`. Geeft `tenantId`, naam en primaire kleur, alleen voor een onderneming met status `active`; anders 404. |
+| `POST /auth/login` | openbaar | `{ tenantId, email, password }`. Geeft `accessToken`, `refreshToken`, `expiresIn` en `user`. |
+| `POST /auth/refresh` | openbaar | `{ refreshToken }`. Geeft een nieuw paar (rotatie). |
+| `POST /auth/logout` | openbaar | `{ refreshToken }`. Trekt de sessie in; altijd 204. Werkt ook met een verlopen toegangstoken. |
+| `GET /auth/me` | tenantgebruiker | `userId`, `tenantId`, `sessionId` uit het token. |
+| `GET /auth/sessions`, `DELETE /auth/sessions/:id` | tenantgebruiker | Eigen actieve sessies; intrekken. Een sessie van een ander is 404. Een eigenaar die sessies van een ander account intrekt, volgt met RBAC (P1.3). |
+| `POST /auth/password/change` | tenantgebruiker | `{ currentPassword, newPassword }`. Trekt alle sessies in, ook de huidige. |
+| `GET /auth/invitations/:token` | openbaar | Onderneming, kleur, e-mailadres en vervaldatum van een bruikbare uitnodiging. Verlopen, gebruikt, ingetrokken of onbekend: 404 zonder informatie. |
+| `POST /auth/invitations/accept` | openbaar | `{ token, password }`. Eenmalig, atomair. Maakt het account met de rol van de uitnodiging; daarna logt de klant in. Toestemmingen (`client_consents`) volgen met P2. |
+| `POST /auth/password-reset/request` | openbaar | `{ tenantId, email }`. Altijd 202 met hetzelfde antwoord en een vaste ondergrens voor de responstijd. |
+| `POST /auth/password-reset/confirm` | openbaar | `{ token, password }`. Eenmalig; trekt alle sessies in. Een te zwak wachtwoord verbruikt het token niet. |
+| `POST /platform/auth/login` | openbaar | `{ email, password, totp }`; TOTP is verplicht. |
+| `POST /platform/auth/refresh`, `POST /platform/auth/logout` | openbaar | Zoals voor tenantgebruikers, op de platformsessies. |
+| `GET /platform/auth/me` | platformbeheerder | Identiteit uit het token. |
+
+Uitnodigen heeft in P1.2 nog geen HTTP-endpoint (dat vraagt RBAC): `InvitationService.create` is de interface voor de Control Plane en CRM. De mail loopt via de outbox (§12.5). De eerste platformbeheerder wordt aangemaakt met `PLATFORM_ADMIN_PASSWORD=... pnpm --filter @livcoach/api platform-admin:create <e-mailadres>`; het script toont het TOTP-geheim één keer. Er is bewust geen endpoint voor.
+
+Fouten hebben het bestaande formaat met een extra `code`: `invalid_credentials` (401, één melding voor onbekend account, fout wachtwoord, gedeactiveerd account, geblokkeerde onderneming en verkeerde onderneming), `unauthenticated` (401), `not_found` (404), `rate_limited` (429 met `Retry-After`), `weak_password` (422), `invalid_token` (400, herstel), `account_exists` (409, alleen bij uitnodigen en accepteren).
+
+### 12.2 Tokens en levensduren
+
+| Onderwerp | Tenantgebruiker | Platformbeheerder |
+|---|---|---|
+| Toegangstoken | JWT, HS256, **15 minuten** | JWT, HS256, **5 minuten** |
+| Verversingstoken, rollend (inactiviteit) | **30 dagen**, bij elk gebruik verlengd | **2 uur** |
+| Sessie, absoluut maximum | **90 dagen**, daarna opnieuw inloggen | **12 uur** |
+| Wachtwoordherstel-token | **1 uur**, eenmalig | n.v.t. |
+| Uitnodiging | **7 dagen**, eenmalig | n.v.t. |
+
+Alle waarden staan in configuratie (`AUTH_*_TTL_SECONDS`, `.env.example`).
+
+- **Toegangstoken.** Claims: `sub` (user_id of platform_admin_id), `tid` (tenant_id, ontbreekt bij platform), `sid` (session_id), `act` (`user` of `platform_admin`), `iss`, `aud`, `iat`, `exp`. Geen rollen of rechten. Elk actortype heeft een eigen ondertekeningsgeheim en een eigen `aud`, zodat een tenanttoken nooit op een platformroute werkt en omgekeerd. Alleen HS256 wordt geaccepteerd. Gekozen voor een geheim uit de omgeving (minimaal 32 bytes, beheerd zoals andere geheimen, D-078): API en WebSocket-gateway draaien in één proces en er is geen derde partij die moet verifiëren; asymmetrisch ondertekenen kan later zonder wijziging van het tokenformaat voor clients.
+- **Controle per request.** Naast de handtekening controleert de globale guard in de database dat de sessie bestaat, niet is ingetrokken en niet is verlopen, dat het account `active` is en dat de onderneming `active` is. Een ingetrokken sessie, een gedeactiveerd account of een geblokkeerde onderneming werkt daarmee direct; een cache met invalidatie kan later.
+- **Verversingstoken.** 256 bits willekeur. Tenant: `t1.<tenantId>.<sessionId>.<geheim>`; platform: `p1.<sessionId>.<geheim>`. De tenant staat in het token zodat de validatie binnen RLS van die onderneming loopt; het token is pas geldig als de SHA-256-hash van het geheim overeenkomt. In `user_sessions` staan alleen de hash van het huidige en van het vorige token.
+- **Rotatie en hergebruik.** Elke verversing vervangt het token (compare-and-swap in de database). Een aangeboden token dat niet het huidige is, geldt als hergebruik: de hele sessie wordt ingetrokken (`revoked_reason = refresh_token_reuse`) en er komt een `security_events`-rij `refresh_token_reuse`. Dat geldt ook voor een tweede gelijktijdige verversing met hetzelfde token. Gekozen is de veilige variant: elk niet-huidig token binnen een bestaande sessie trekt die sessie in.
+- **Herstel-token.** `<tenantId>.<geheim>`, alleen de hash staat in `password_reset_tokens`. Een nieuw verzoek laat eerdere tokens vervallen. **Uitnodigingstoken:** alleen het geheim; de onderneming volgt uit de opzoekfunctie.
+- **Platform:** inloggen vraagt wachtwoord en TOTP (RFC 6238, 6 cijfers, 30 seconden, één stap klokverschil). Een code is eenmalig: de laatst gebruikte stap staat in `platform_admins.mfa_last_step`. Het TOTP-geheim staat alleen versleuteld in de database (AES-256-GCM, sleutel uit `MFA_ENCRYPTION_KEY`).
+
+### 12.3 Wachtwoorden en brute force
+
+- Argon2id (`@node-rs/argon2`), standaard 46 MiB, 1 iteratie, 1 lane (OWASP); parameters in `ARGON2_*`. Bij een geslaagde login wordt de hash opnieuw berekend als de parameters afwijken. Een onbekend account kost dezelfde rekentijd (verificatie tegen een dummyhash).
+- Eisen: minimaal 12 tekens (code points), maximaal 128, geen verplichte tekensoorten, niet gelijk aan of afgeleid van het e-mailadres, niet in de lokale lijst met veelgebruikte en gelekte wachtwoorden (`common-passwords.ts`, uitbreidbaar met `COMMON_PASSWORD_FILE`). Gekozen voor een **lokale** lijst: een wachtwoord verlaat de server nooit en er is geen afhankelijkheid van een externe dienst. De meegeleverde lijst is een beperkte startlijst met een controle op basiswoorden ("Welkom2026!"); een grotere offline lijst moet nog worden toegevoegd.
+- Rate limiting in Redis (vaste vensters met oplopende blokkade: elke overschrijding binnen 24 uur verdubbelt de blokkade, maximaal 1 uur; antwoord 429 met `Retry-After`). Sleutels bevatten een hash, nooit een e-mailadres. Standaardlimieten: login 10 per 15 minuten per onderneming + e-mailadres en 60 per IP; lookup 30 per IP; wachtwoordherstel 3 per uur per onderneming + e-mailadres en 20 per IP; accepteren van een uitnodiging 20 per IP; verversen 120 per IP; platformlogin 5 per account en 20 per IP. Alles configureerbaar (`RATE_LIMIT_*`). Overschrijdingen komen als `rate_limited` in `security_events` zodra de onderneming bekend is. Het client-IP volgt `req.ip`; achter een proxy is `TRUST_PROXY_HOPS` nodig, anders wordt `X-Forwarded-For` niet vertrouwd.
+
+### 12.4 Vastlegging
+
+Via de interface van de module Audit (`AuditService`): `audit_logs` voor `auth.login`, `auth.logout`, `auth.session.revoked`, `auth.password.changed`, `auth.password.reset`, `auth.password_reset.requested`, `user.invited`, `user.invitation.accepted`, `user.deactivated` en voor platformbeheerders `platform.auth.login`, `platform.auth.logout`, `platform.admin.created` (zonder `tenant_id`); `security_events` voor `login_failed` (met interne reden, nooit aan de client getoond), `login_blocked` (juiste gegevens bij een geblokkeerde onderneming), `refresh_token_reuse`, `rate_limited` en `platform_login_failed`. Een mislukte login voor een onbekende onderneming heeft geen rij waar die naartoe kan en wordt alleen door de rate limiter geteld. Metadata met sleutels als `password`, `token`, `secret` of `hash` wordt als vangnet weggelaten. Rollenwijzigingen, moduleinstellingen en geweigerde toegang op laag 3 tot en met 5 bestaan nog niet.
+
+### 12.5 Mail
+
+Uitnodigings- en herstelmails gaan via de outbox: de mail-gegevens (ontvanger, token) staan versleuteld (AES-256-GCM, `OUTBOX_SECRET_KEY`) in `outbox_events.payload.secret` en worden bij het markeren als verwerkt uit de database verwijderd; in Redis staat alleen het versleutelde pakket. De relay in `services/workers` zet een BullMQ-job met het event-id als `jobId`, de mailworker opent het geheim en roept de `MailPort` aan (SMTP-adapter, D-110). Links gebruiken `PUBLIC_BASE_URL` (voorlopig `https://livcoach.knowtech.nl`, lokaal `http://localhost:3000`): `/invitations/<token>` en `/reset-password?token=<token>`.

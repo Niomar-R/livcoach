@@ -22,6 +22,11 @@ BEGIN
     CREATE ROLE livcoach_platform LOGIN PASSWORD 'livcoach_platform_dev'
       NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
   END IF;
+  -- Outbox-relay in services/workers: geen tabelgrants, alleen EXECUTE op twee functies (D-128).
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'livcoach_worker') THEN
+    CREATE ROLE livcoach_worker LOGIN PASSWORD 'livcoach_worker_dev'
+      NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+  END IF;
   -- Backupcontrole en monitoring.
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'livcoach_readonly') THEN
     CREATE ROLE livcoach_readonly LOGIN PASSWORD 'livcoach_readonly_dev'
@@ -35,7 +40,7 @@ BEGIN
   EXECUTE format('ALTER DATABASE %I OWNER TO livcoach_owner', current_database());
   EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
   EXECUTE format(
-    'GRANT CONNECT ON DATABASE %I TO livcoach_owner, livcoach_app, livcoach_platform, livcoach_readonly',
+    'GRANT CONNECT ON DATABASE %I TO livcoach_owner, livcoach_app, livcoach_platform, livcoach_worker, livcoach_readonly',
     current_database()
   );
 END
@@ -43,4 +48,4 @@ $$;
 
 ALTER SCHEMA public OWNER TO livcoach_owner;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO livcoach_app, livcoach_platform, livcoach_readonly;
+GRANT USAGE ON SCHEMA public TO livcoach_app, livcoach_platform, livcoach_worker, livcoach_readonly;

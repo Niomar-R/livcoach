@@ -55,9 +55,23 @@ describe('migraties: lege database, up, down, up', () => {
     const first = await snapshot(scratch.urls.migrate);
     expect(first.applied).toEqual(migrations);
     expect(first.tables.map((t) => t.relname)).toEqual(
-      expect.arrayContaining(['tenant_branding', 'tenant_settings', 'tenants']),
+      expect.arrayContaining([
+        'audit_logs',
+        'outbox_events',
+        'platform_admins',
+        'tenant_branding',
+        'tenant_settings',
+        'tenants',
+        'users',
+      ]),
     );
-    expect(first.tables.every((t) => t.relrowsecurity && t.relforcerowsecurity)).toBe(true);
+    // Platformtabellen (zonder tenant_id) hebben geen RLS; alle andere tabellen wel, geforceerd.
+    const platformOnly = ['platform_admin_sessions', 'platform_admins'];
+    expect(
+      first.tables
+        .filter((t) => !platformOnly.includes(t.relname))
+        .every((t) => t.relrowsecurity && t.relforcerowsecurity),
+    ).toBe(true);
 
     const reverted = await migrateDown(scratch.urls.migrate, migrations.length);
     expect(reverted).toEqual([...migrations].reverse());

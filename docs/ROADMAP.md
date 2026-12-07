@@ -106,17 +106,17 @@ Algemene doorlopende voorwaarden (voorstel):
 
 - [x] Besluit object storage vastgesteld: SeaweedFS (D-105), lokaal in `docker-compose` beschikbaar.
 - [ ] Databasefundament: Prisma, niet-eigenaar applicatierol, `SET LOCAL`-tenantcontext per transactie, RLS-policies als ruwe SQL-migraties, werking met connection pooling in transaction mode (zie `DATABASE_DESIGN.md`). *Stand P1.1:* rollen, Prisma Migrate met `down.sql`, `withTenant`, RLS en de module Tenants (`tenants`, `tenant_settings`, `tenant_branding`) zijn gebouwd en getest op echte PostgreSQL; nog open: werking achter een echte pooler in transaction mode aantonen.
-- [ ] Tabellen uit 4.1: `tenants`, `users`, `roles`, `permissions`, `user_roles`, `subscriptions`, `subscription_plans`, `module_entitlements`, `tenant_settings`, `tenant_branding`; met uniciteit op `tenant_id` en genormaliseerd e-mailadres.
-- [ ] Platformbeheerders met eigen tabel en eigen sessies, zonder leesrecht op klantdossiers.
-- [ ] Authenticatie: wachtwoordhash, inloggen, sessies (`user_sessions`), wachtwoordherstel (`password_reset_tokens`), uitnodigingen, rate limiting op authenticatie.
-- [ ] Tenantkeuze bij login: mechanisme (voorstel: uitnodigingslink als hoofdroute, ondernemingscode als terugval) uitgewerkt en vastgelegd.
+- [ ] Tabellen uit 4.1: `tenants`, `users`, `roles`, `permissions`, `user_roles`, `subscriptions`, `subscription_plans`, `module_entitlements`, `tenant_settings`, `tenant_branding`; met uniciteit op `tenant_id` en genormaliseerd e-mailadres. *Stand P1.2:* `users`, `roles`, `user_roles` (uniciteit op `tenant_id` + genormaliseerd e-mailadres), `tenant_invitations`, `outbox_events` gebouwd; `permissions`, `role_permissions`, `subscriptions`, `subscription_plans` en `module_entitlements` volgen (P1.3 en verder).
+- [x] Platformbeheerders met eigen tabel en eigen sessies, zonder leesrecht op klantdossiers. *P1.2:* `platform_admins` en `platform_admin_sessions`, login met verplichte TOTP, kortere levensduren, aanmaken via CLI; de rol `livcoach_platform` heeft alleen de beheertabellen (getest).
+- [x] Authenticatie: wachtwoordhash, inloggen, sessies (`user_sessions`), wachtwoordherstel (`password_reset_tokens`), uitnodigingen, rate limiting op authenticatie. *P1.2:* bearer-tokens; de cookie- en CSRF-modus voor web volgt in P1.4; de mail loopt via outbox en SMTP-adapter; een HTTP-endpoint om uit te nodigen volgt met RBAC (P1.3).
+- [x] Tenantkeuze bij login: mechanisme (voorstel: uitnodigingslink als hoofdroute, ondernemingscode als terugval) uitgewerkt en vastgelegd. *P1.2:* `tenant-lookup` (slug of code), uitnodigingslink met opzoeken vóór login; de app-kant volgt in P6.
 - [ ] RBAC met tenantpolicies, server-side autorisatie per endpoint, module-entitlement-guard per endpoint (zie [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md)).
-- [ ] Module Audit (D-124) met `audit_logs` en `security_events` voor beheeracties.
-- [ ] Gedeelde backendbasis: tenanttransactie-wrapper, request-context, foutformaat, paginering, Idempotency-Key-mechanisme, outbox en worker-bootstrap.
+- [ ] Module Audit (D-124) met `audit_logs` en `security_events` voor beheeracties. *Stand P1.2:* tabellen (append-only) en interface gebouwd; alle gebeurtenissen van Identity worden vastgelegd; beheeracties in de Control Plane en rollenwijzigingen volgen.
+- [ ] Gedeelde backendbasis: tenanttransactie-wrapper, request-context, foutformaat, paginering, Idempotency-Key-mechanisme, outbox en worker-bootstrap. *Stand P1.2:* wrapper (P1.1), request-context (guard + `@CurrentAuth`), foutformaat met `code`, outbox met relay en mailworker gebouwd; paginering en Idempotency-Key volgen.
 - [ ] Control Plane (`apps/admin`): dashboard (basis), ondernemingen aanmaken, activeren, blokkeren, accounts, abonnementen, modules, audit. Monitoring en facturatie aan SaaS-klanten volgen later (zie P7 en P9).
 - [ ] Eerste tenant: Coaching by Gerr als eerste implementatie van het generieke platform, zonder maatwerk.
 - [ ] Tenantbranding: primaire kleur instellen in de Control Plane en afgeleide tokens via de API leveren (D-116, D-119, D-126). Logo volgt in P2.
-- [ ] Tenantisolatietests en catalogustest (RLS aanwezig op elke tenanttabel) in CI. *Stand P1.1:* catalogustest en isolatietests draaien in CI (job `database`) voor de module Tenants; uitbreiden voor elke nieuwe tenanttabel en elk endpoint.
+- [ ] Tenantisolatietests en catalogustest (RLS aanwezig op elke tenanttabel) in CI. *Stand P1.2:* catalogustest (ook voor tabellen zonder `tenant_id`), isolatie-, audit-, outbox-, API- en workertests en de migratietest voor alle migraties draaien in CI (job `database`, met Redis); uitbreiden voor elke nieuwe tenanttabel en elk endpoint.
 
 **Afhankelijkheden.** P0. Het logo is uitgesteld naar P2, samen met Files (D-116); P1 heeft geen bestandsopslag nodig.
 
@@ -128,7 +128,7 @@ Algemene doorlopende voorwaarden (voorstel):
 
 - [ ] Gebruiker A kan geen klant van B opvragen. (Klantgegevens ontstaan in P2; in P1 getest op de beschikbare tenantgebonden tabellen en met een testtabel of -endpoint; volledig op klanten in P2.)
 - [ ] Gebruiker A kan geen bestanden van B openen. (Zodra Files bestaat; zie afhankelijkheid hierboven.)
-- [ ] API-aanroepen met gemanipuleerde identifiers geven geen toegang.
+- [ ] API-aanroepen met gemanipuleerde identifiers geven geen toegang. *P1.2:* getest voor `tenantId` in body en query, een sessie-id van een andere onderneming en een gemanipuleerd token; volledig op klanten in P2.
 - [ ] Database-RLS voorkomt ongeautoriseerde toegang.
 
 De volledige set is bindend vanaf het moment dat de betreffende resource bestaat. Dat de klant- en bestandstests deels pas in P2 volledig kunnen draaien, is een gevolg van de fasevolgorde in het fundament en een uitgangspunt van deze roadmap (zie Open punten).

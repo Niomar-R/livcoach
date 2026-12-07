@@ -7,7 +7,7 @@ WORKDIR /repo
 FROM base AS build
 COPY . .
 RUN pnpm install --frozen-lockfile --filter @livcoach/api...
-RUN pnpm --filter @livcoach/api build
+RUN pnpm --filter @livcoach/api... build
 # Alleen productie-afhankelijkheden + dist (volgens "files" in package.json).
 RUN pnpm --filter @livcoach/api --prod deploy /out
 

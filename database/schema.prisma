@@ -20,8 +20,17 @@ model Tenant {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  settings TenantSetting[]
-  branding TenantBranding?
+  settings       TenantSetting[]
+  branding       TenantBranding?
+  users          User[]
+  roles          Role[]
+  userRoles      UserRole[]
+  sessions       UserSession[]
+  resetTokens    PasswordResetToken[]
+  invitations    TenantInvitation[]
+  auditLogs      AuditLog[]
+  securityEvents SecurityEvent[]
+  outboxEvents   OutboxEvent[]
 
   @@map("tenants")
 }
@@ -55,4 +64,233 @@ model TenantBranding {
 
   @@unique([tenantId, id])
   @@map("tenant_branding")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module Audit (D-124). Soort: gemengd, `tenant_id` optioneel. Alleen toevoegen (append-only).
+// ---------------------------------------------------------------------------------------------
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  actorType  String   @map("actor_type")
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  targetType String?  @map("target_type")
+  targetId   String?  @map("target_id") @db.Uuid
+  metadata   Json     @default("{}")
+  ip         String?
+  requestId  String?  @map("request_id")
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, occurredAt(sort: Desc)])
+  @@index([tenantId, action, occurredAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+model SecurityEvent {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  eventType  String   @map("event_type")
+  actorType  String?  @map("actor_type")
+  userId     String?  @map("user_id") @db.Uuid
+  ip         String?
+  metadata   Json     @default("{}")
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, occurredAt(sort: Desc)])
+  @@index([tenantId, eventType, occurredAt(sort: Desc)])
+  @@map("security_events")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module Identity. Soort: tenant (platform_admins en platform_admin_sessions: platform).
+// ---------------------------------------------------------------------------------------------
+model User {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  email           String
+  emailNormalized String    @map("email_normalized")
+  passwordHash    String    @map("password_hash")
+  status          String    @default("active")
+  lastLoginAt     DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  roles       UserRole[]
+  sessions    UserSession[]
+  resetTokens PasswordResetToken[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, emailNormalized])
+  @@map("users")
+}
+
+model Role {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String
+  name      String
+  isSystem  Boolean  @default(false) @map("is_system")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  userRoles   UserRole[]
+  invitations TenantInvitation[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+  @@map("roles")
+}
+
+// Heeft een eigen `id` naast de unieke combinatie, omdat elke tenanttabel UNIQUE (tenant_id, id)
+// krijgt (D-063, catalogustest).
+model UserRole {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+  role   Role   @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId, roleId])
+  @@map("user_roles")
+}
+
+model UserSession {
+  id                       String    @id @default(uuid(7)) @db.Uuid
+  tenantId                 String    @map("tenant_id") @db.Uuid
+  userId                   String    @map("user_id") @db.Uuid
+  refreshTokenHash         String    @map("refresh_token_hash")
+  previousRefreshTokenHash String?   @map("previous_refresh_token_hash")
+  rotatedAt                DateTime? @map("rotated_at") @db.Timestamptz(6)
+  rotationCount            Int       @default(0) @map("rotation_count")
+  device                   String?
+  ip                       String?
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt               DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  expiresAt                DateTime  @map("expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt        DateTime  @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt                DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason            String?   @map("revoked_reason")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, userId])
+  @@map("user_sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, tokenHash])
+  @@index([tenantId, userId])
+  @@map("password_reset_tokens")
+}
+
+// `client_id` heeft bewust geen FK: `clients` komt in P2.
+model TenantInvitation {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  email           String
+  emailNormalized String    @map("email_normalized")
+  roleId          String    @map("role_id") @db.Uuid
+  clientId        String?   @map("client_id") @db.Uuid
+  tokenHash       String    @map("token_hash")
+  invitedBy       String?   @map("invited_by") @db.Uuid
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedAt      DateTime? @map("accepted_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  role   Role   @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tokenHash])
+  @@index([tenantId, emailNormalized])
+  @@map("tenant_invitations")
+}
+
+// Soort: platform. Volledig gescheiden van `users` (D-061). `mfa_secret` is versleuteld opgeslagen.
+model PlatformAdmin {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  email           String
+  emailNormalized String    @unique @map("email_normalized")
+  passwordHash    String    @map("password_hash")
+  mfaSecret       String    @map("mfa_secret")
+  mfaLastStep     BigInt?   @map("mfa_last_step")
+  status          String    @default("active")
+  lastLoginAt     DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions PlatformAdminSession[]
+
+  @@map("platform_admins")
+}
+
+model PlatformAdminSession {
+  id                       String    @id @default(uuid(7)) @db.Uuid
+  platformAdminId          String    @map("platform_admin_id") @db.Uuid
+  refreshTokenHash         String    @map("refresh_token_hash")
+  previousRefreshTokenHash String?   @map("previous_refresh_token_hash")
+  rotatedAt                DateTime? @map("rotated_at") @db.Timestamptz(6)
+  rotationCount            Int       @default(0) @map("rotation_count")
+  device                   String?
+  ip                       String?
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt               DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  expiresAt                DateTime  @map("expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt        DateTime  @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt                DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason            String?   @map("revoked_reason")
+
+  platformAdmin PlatformAdmin @relation(fields: [platformAdminId], references: [id], onDelete: Restrict)
+
+  @@index([platformAdminId])
+  @@map("platform_admin_sessions")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transactionele outbox (SAAS_ARCHITECTURE.md §3.3, D-073). Soort: tenant, `tenant_id` optioneel.
+// ---------------------------------------------------------------------------------------------
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String?   @map("tenant_id") @db.Uuid
+  eventType   String    @map("event_type")
+  version     Int       @default(1)
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([processedAt, createdAt])
+  @@map("outbox_events")
 }

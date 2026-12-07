@@ -245,7 +245,7 @@ describe('tenantisolatie (RLS) op tenants, tenant_settings en tenant_branding', 
       expect(rows.branding).toBe(2);
     });
 
-    it('heeft grants op uitsluitend de drie beheertabellen en kan niet DELETE op tenants', async () => {
+    it('heeft grants op uitsluitend de beheertabellen (geen dossiertabellen) en kan niet DELETE op tenants', async () => {
       const { rows } = await raw.query(
         `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')
@@ -254,7 +254,18 @@ describe('tenantisolatie (RLS) op tenants, tenant_settings en tenant_branding', 
                 OR has_any_column_privilege('livcoach_platform', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
          ORDER BY 1`,
       );
-      expect(rows.map((r) => r.relname)).toEqual(['tenant_branding', 'tenant_settings', 'tenants']);
+      // Bewust en minimaal (zie DATABASE_DESIGN.md §3.1). Nieuwe tabellen komen hier alleen bij na een bewuste keuze.
+      expect(rows.map((r) => r.relname)).toEqual([
+        'audit_logs',
+        'platform_admin_sessions',
+        'platform_admins',
+        'security_events',
+        'tenant_branding',
+        'tenant_settings',
+        'tenants',
+        'user_sessions',
+        'users',
+      ]);
       await expect(
         platform.transaction((tx) => tx.tenant.delete({ where: { id: a.id } })),
       ).rejects.toThrow(/permission denied/i);

@@ -14,6 +14,18 @@ export interface TenantLookupResult {
 
 export type TenantLookupKey = { slug: string } | { loginCode: string };
 
+/** Uitnodiging die nog bruikbaar is, opgezocht op token-hash vóór het inloggen. */
+export interface InvitationLookupResult {
+  invitationId: string;
+  tenantId: string;
+  tenantName: string;
+  tenantStatus: TenantLookupResult['status'];
+  primaryColor: string | null;
+  email: string;
+  roleKey: string;
+  expiresAt: Date;
+}
+
 export interface WithTenantOptions {
   /** Maximale wachttijd op een vrije verbinding (ms). */
   maxWait?: number;
@@ -45,7 +57,24 @@ export interface AppDatabase {
    * SECURITY DEFINER-functie. Geeft alleen id, naam, status en primaire kleur terug.
    */
   lookupTenant(key: TenantLookupKey): Promise<TenantLookupResult | null>;
+  /**
+   * Opzoeken van een nog bruikbare uitnodiging op token-hash (SECURITY DEFINER-functie). Alleen
+   * de velden die de uitnodigingspagina toont; niets voor een verlopen, ingetrokken of
+   * geaccepteerde uitnodiging.
+   */
+  lookupInvitation(tokenHash: string): Promise<InvitationLookupResult | null>;
   disconnect(): Promise<void>;
+}
+
+interface InvitationRow {
+  invitation_id: string;
+  tenant_id: string;
+  tenant_name: string;
+  tenant_status: TenantLookupResult['status'];
+  primary_color: string | null;
+  email: string;
+  role_key: string;
+  expires_at: Date;
 }
 
 interface LookupRow {
@@ -88,6 +117,25 @@ export function createAppDatabase(
       const row = rows[0];
       return row
         ? { id: row.id, name: row.name, status: row.status, primaryColor: row.primary_color }
+        : null;
+    },
+
+    async lookupInvitation(tokenHash) {
+      const rows = await prisma.$queryRaw<
+        InvitationRow[]
+      >`SELECT * FROM lookup_invitation_by_token_hash(${tokenHash})`;
+      const r = rows[0];
+      return r
+        ? {
+            invitationId: r.invitation_id,
+            tenantId: r.tenant_id,
+            tenantName: r.tenant_name,
+            tenantStatus: r.tenant_status,
+            primaryColor: r.primary_color,
+            email: r.email,
+            roleKey: r.role_key,
+            expiresAt: r.expires_at,
+          }
         : null;
     },
 

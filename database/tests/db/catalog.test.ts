@@ -29,7 +29,20 @@ describe('catalogus: tenantisolatie aanwezig', () => {
   it('bevat de verwachte tenanttabellen (test is niet leeg)', () => {
     const names = tables.map((t) => t.table);
     expect(names).toEqual(
-      expect.arrayContaining(['tenants', 'tenant_settings', 'tenant_branding']),
+      expect.arrayContaining([
+        'tenants',
+        'tenant_settings',
+        'tenant_branding',
+        'users',
+        'roles',
+        'user_roles',
+        'user_sessions',
+        'password_reset_tokens',
+        'tenant_invitations',
+        'audit_logs',
+        'security_events',
+        'outbox_events',
+      ]),
     );
   });
 
@@ -53,6 +66,23 @@ describe('catalogus: tenantisolatie aanwezig', () => {
                  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
                 ) = ARRAY['tenant_id', 'id'])`);
     expect(rows).toEqual([]);
+  });
+
+  it('tabellen zonder tenant_id zijn expliciet platformbreed en niet bereikbaar voor de applicatierol', async () => {
+    const { rows } = await pool.query(`
+      SELECT c.relname AS "table",
+             has_any_column_privilege('livcoach_app', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES') AS app_access
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> '_prisma_migrations'
+        AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+                        WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
+      ORDER BY 1`);
+    expect(rows.map((r) => r.table)).toEqual([
+      'platform_admin_sessions',
+      'platform_admins',
+      'tenants',
+    ]);
+    expect(rows.filter((r) => r.table !== 'tenants' && r.app_access)).toEqual([]);
   });
 
   it('de applicatierol is geen superuser en heeft geen BYPASSRLS', async () => {

@@ -1,0 +1,58 @@
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+const dev = (role: string) => `postgresql://${role}:${role}_dev@127.0.0.1:5432/livcoach`;
+const migrateUrl = process.env.DATABASE_URL_MIGRATE ?? dev('livcoach_owner');
+const databaseDir = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../../database',
+);
+const withDb = (url: string, db: string) => {
+  const u = new URL(url);
+  u.pathname = `/${db}`;
+  return u.toString();
+};
+
+export interface ScratchDatabase {
+  urls: { migrate: string; app: string; platform: string; worker: string };
+  drop(): Promise<void>;
+}
+
+/** Eigen gemigreerde testdatabase (zelfde aanpak als database/tests/db/helpers.ts). */
+export async function createScratchDatabase(): Promise<ScratchDatabase> {
+  const name = `livcoach_test_${randomBytes(6).toString('hex')}`;
+  const admin = new pg.Client({ connectionString: migrateUrl });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`);
+  await admin.end();
+  const urls = {
+    migrate: withDb(migrateUrl, name),
+    app: withDb(process.env.DATABASE_URL_APP ?? dev('livcoach_app'), name),
+    platform: withDb(process.env.DATABASE_URL_PLATFORM ?? dev('livcoach_platform'), name),
+    worker: withDb(process.env.DATABASE_URL_WORKER ?? dev('livcoach_worker'), name),
+  };
+  const owner = new pg.Client({ connectionString: urls.migrate });
+  await owner.connect();
+  await owner.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
+  await owner.query(
+    'GRANT USAGE ON SCHEMA public TO livcoach_app, livcoach_platform, livcoach_worker',
+  );
+  await owner.end();
+  execFileSync(path.join(databaseDir, 'node_modules/.bin/prisma'), ['migrate', 'deploy'], {
+    cwd: databaseDir,
+    env: { ...process.env, DATABASE_URL_MIGRATE: urls.migrate },
+    stdio: 'pipe',
+  });
+  return {
+    urls,
+    async drop() {
+      const c = new pg.Client({ connectionString: migrateUrl });
+      await c.connect();
+      await c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      await c.end();
+    },
+  };
+}

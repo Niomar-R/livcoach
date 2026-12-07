@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "generate": "prisma generate",
-    "build": "prisma generate && prisma validate",
+    "build": "prisma generate && prisma validate && tsc -p tsconfig.build.json",
     "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "prisma generate && vitest run --passWithNoTests",
@@ -28,6 +28,14 @@
     "pg": "8.23.1"
   },
   "exports": {
-    ".": "./src/index.ts"
-  }
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "files": [
+    "dist"
+  ]
 }

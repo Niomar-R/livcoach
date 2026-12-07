@@ -1,2 +1,14 @@
-// Placeholder: dit pakket bevat in P0 nog geen functionaliteit.
 export const PACKAGE_NAME = '@livcoach/domain';
+export { normalizeEmail } from './email.js';
+export { openSecret, parseSecretKey, sealSecret } from './sealed-secret.js';
+export {
+  TOTP_PERIOD_SECONDS,
+  base32Decode,
+  base32Encode,
+  generateTotpSecret,
+  totpCode,
+  totpStep,
+  totpUri,
+  verifyTotp,
+} from './totp.js';
+export { uuidv7 } from './uuid.js';

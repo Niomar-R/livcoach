@@ -9,17 +9,24 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "tsx watch src/main.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:int": "vitest run -c vitest.int.config.ts"
   },
   "dependencies": {
-    "bullmq": "6.7.13"
+    "@livcoach/database": "workspace:*",
+    "@livcoach/domain": "workspace:*",
+    "bullmq": "6.7.13",
+    "nodemailer": "10.6.4"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "vitest": "5.1.2"

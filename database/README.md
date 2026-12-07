@@ -10,6 +10,7 @@ Ontwerp: [docs/DATABASE_DESIGN.md](../docs/DATABASE_DESIGN.md) §2, §3 en §12.
 | `livcoach_owner`    | Eigenaar van alle objecten; voert migraties uit | `DATABASE_URL_MIGRATE`  |
 | `livcoach_app`      | API en workers; geen DDL, geen `BYPASSRLS`      | `DATABASE_URL_APP`      |
 | `livcoach_platform` | Control Plane; alleen beheertabellen            | `DATABASE_URL_PLATFORM` |
+| `livcoach_worker`   | Outbox-relay; geen tabelgrants, 2 functies      | `DATABASE_URL_WORKER`   |
 | `livcoach_readonly` | Backupcontrole en monitoring                    | `DATABASE_URL_READONLY` |
 
 Lokaal maakt `infrastructure/docker/postgres/init/01-roles.sql` de rollen aan (alleen ontwikkelwachtwoorden).
@@ -33,14 +34,30 @@ docker compose -f infrastructure/docker/docker-compose.yml up -d postgres
 pnpm --filter @livcoach/database migrate:deploy      # migraties toepassen als livcoach_owner
 pnpm --filter @livcoach/database migrate:down [n]    # laatste n migraties terugdraaien (down.sql)
 pnpm --filter @livcoach/database test:db             # databasetests (echte PostgreSQL)
+pnpm test:int                                        # API- en workertests (echte PostgreSQL + Redis)
 pnpm --filter @livcoach/database exec prisma migrate dev --create-only --name <naam>   # nieuwe migratie
 pnpm test                                            # unit-tests zonder database
 ```
 
-`pnpm test` draait zonder database; `test:db` (ook `pnpm test:db` vanuit de root) heeft een draaiende,
-gemigreerde PostgreSQL nodig en draait in CI in de job `database`. De tests maken eigen, tijdelijke databases
+`pnpm test` draait zonder database en Redis; `test:db` (ook `pnpm test:db` vanuit de root) heeft een draaiende,
+gemigreerde PostgreSQL nodig en `pnpm test:int` (apps/api en services/workers) daarnaast Redis (`docker compose ... up -d postgres redis`);
+beide draaien in CI in de job `database`. De tests maken eigen, tijdelijke databases
 aan (`livcoach_test_*`, als `livcoach_owner`) en verwijderen ze weer; alleen de catalogustest leest de
 gemigreerde hoofddatabase.
+
+## Migraties en tabellen
+
+| Migratie                  | Inhoud                                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `20261207085339_tenants`  | `tenants`, `tenant_settings`, `tenant_branding`, opzoekfuncties voor een onderneming                                                                                                                   |
+| `20261207120000_audit`    | `audit_logs`, `security_events` (append-only, gemengd)                                                                                                                                                 |
+| `20261207120100_identity` | `users`, `roles`, `user_roles`, `user_sessions`, `password_reset_tokens`, `tenant_invitations`, `platform_admins`, `platform_admin_sessions`, `lookup_invitation_by_token_hash`, `create_system_roles` |
+| `20261207120200_outbox`   | `outbox_events`, `claim_outbox_events`, `mark_outbox_events_processed`                                                                                                                                 |
+
+Grants per rol per tabel: [docs/DATABASE_DESIGN.md](../docs/DATABASE_DESIGN.md) §3.1. Daarnaast levert `AppDatabase`:
+`lookupInvitation(tokenHash)`; `PlatformDatabase.createSystemRoles(tenantId)`; `WorkerDatabase.processOutbox(limit, handler)`
+(outbox-relay over alle ondernemingen heen, `FOR UPDATE SKIP LOCKED`, claim en mark in één transactie). Het package wordt voor gebruik door api en workers gebouwd
+(`pnpm --filter @livcoach/database build` naar `dist/`); turbo doet dat via `dependsOn: ["^build"]`.
 
 ## Tenantcontext in code
 

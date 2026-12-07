@@ -1,6 +1,7 @@
 export {
   createAppDatabase,
   type AppDatabase,
+  type InvitationLookupResult,
   type TenantLookupKey,
   type TenantLookupResult,
   type TenantTransaction,
@@ -12,3 +13,8 @@ export {
   type PlatformTransaction,
 } from './platform-client.js';
 export { assertTenantId } from './tenant-id.js';
+export {
+  createWorkerDatabase,
+  type OutboxEventRecord,
+  type WorkerDatabase,
+} from './worker-client.js';

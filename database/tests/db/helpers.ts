@@ -12,6 +12,7 @@ export const baseUrls = {
   migrate: process.env.DATABASE_URL_MIGRATE ?? dev('livcoach_owner'),
   app: process.env.DATABASE_URL_APP ?? dev('livcoach_app'),
   platform: process.env.DATABASE_URL_PLATFORM ?? dev('livcoach_platform'),
+  worker: process.env.DATABASE_URL_WORKER ?? dev('livcoach_worker'),
 };
 
 export type Urls = typeof baseUrls;
@@ -56,12 +57,15 @@ export async function createScratchDatabase(migrate = true): Promise<ScratchData
     migrate: withDatabase(baseUrls.migrate, name),
     app: withDatabase(baseUrls.app, name),
     platform: withDatabase(baseUrls.platform, name),
+    worker: withDatabase(baseUrls.worker, name),
   };
   const owner = new pg.Client({ connectionString: urls.migrate });
   await owner.connect();
   try {
     await owner.query('REVOKE ALL ON SCHEMA public FROM PUBLIC');
-    await owner.query('GRANT USAGE ON SCHEMA public TO livcoach_app, livcoach_platform');
+    await owner.query(
+      'GRANT USAGE ON SCHEMA public TO livcoach_app, livcoach_platform, livcoach_worker',
+    );
   } finally {
     await owner.end();
   }

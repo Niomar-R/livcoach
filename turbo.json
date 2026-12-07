@@ -18,7 +18,40 @@
     },
     "test:db": {
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL_APP", "DATABASE_URL_PLATFORM", "DATABASE_URL_MIGRATE"]
+      "passThroughEnv": [
+        "DATABASE_URL_APP",
+        "DATABASE_URL_PLATFORM",
+        "DATABASE_URL_WORKER",
+        "DATABASE_URL_MIGRATE"
+      ]
+    },
+    "test:int": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "passThroughEnv": [
+        "DATABASE_URL_APP",
+        "DATABASE_URL_PLATFORM",
+        "DATABASE_URL_WORKER",
+        "DATABASE_URL_MIGRATE",
+        "REDIS_HOST",
+        "REDIS_PORT"
+      ]
+    },
+    "@livcoach/database#typecheck": {
+      "dependsOn": ["^build", "@livcoach/database#build"]
+    },
+    "@livcoach/database#test": {
+      "dependsOn": ["^build", "@livcoach/database#build"]
+    },
+    "@livcoach/database#test:db": {
+      "cache": false,
+      "passThroughEnv": [
+        "DATABASE_URL_APP",
+        "DATABASE_URL_PLATFORM",
+        "DATABASE_URL_WORKER",
+        "DATABASE_URL_MIGRATE"
+      ],
+      "dependsOn": ["@livcoach/database#build"]
     }
   }
 }

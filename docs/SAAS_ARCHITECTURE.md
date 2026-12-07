@@ -173,7 +173,7 @@ Redis is geen bron van waarheid. Een event dat uitsluitend in Redis wordt gezet 
 3. Aflevering is at-least-once. Consumenten moeten dubbele aflevering aankunnen (zie 3.4).
 4. Verwerkte of verlopen outboxrecords worden volgens een bewaarbeleid opgeruimd.
 
-De tabelnaam en kolommen horen in [DATABASE_DESIGN.md](DATABASE_DESIGN.md); in dit document wordt het werkende begrip "outbox" gebruikt.
+**Zoals gebouwd (P1.2).** Tabel `outbox_events` (kolommen en rechten in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §11). Een module schrijft via `OutboxWriter.add(tx, ...)` in dezelfde tenanttransactie. De relay (`services/workers`, `relayOutbox`) draait als aparte databaserol `livcoach_worker` (D-128) en roept `WorkerDatabase.processOutbox` aan: in één transactie vergrendelt `claim_outbox_events` onverwerkte events van alle ondernemingen met `FOR UPDATE SKIP LOCKED`, zet de handler per event een BullMQ-job met het event-id als `jobId`, en markeert `mark_outbox_events_processed` ze. Faalt de handler of de commit, dan blijven de events onverwerkt en komt er een volgende poging; dezelfde `jobId` voorkomt een dubbele job zolang BullMQ de job bewaart (voltooide jobs 7 dagen). Daarmee levert een dubbele of gelijktijdige relay-run één mail op (getest). Gevoelige gegevens (ontvanger, token) staan versleuteld in `payload.secret` en worden bij verwerken uit de database verwijderd. De consument voor mail is de `mail`-queue met de `MailPort` en een SMTP-adapter. Nog niet gebouwd: een bewaarbeleid voor verwerkte events, een dead-letter-alarm en een herplanning van events na verlies van Redis (de onverwerkte rijen staan er nog, dus herstel is een relay-run).
 
 ### 3.4 Idempotente jobs
 
@@ -383,7 +383,7 @@ De modulaire monoliet is zo ingericht dat een module later kan worden afgesplits
 2. Besloten (D-124): `data_export_jobs` en `data_deletion_jobs` bij Privacy.
 3. **Eigenaar van `accounting_integrations` en `external_invoice_mappings`**: Integrations (zoals hier voorgesteld) of Finance.
 4. **SaaS-facturatie aan ondernemingen** (Control Plane "Facturatie"): het fundament noemt het onderdeel, maar kent het geen module of tabel toe. Hergebruik van Finance of een afzonderlijk onderdeel in Subscriptions is open.
-5. **Naam en kolommen van de outbox- en idempotentietabellen**: staan niet in hoofdstuk 4 van het fundament en moeten in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) worden toegevoegd (voorstel).
+5. **Naam en kolommen van de outbox- en idempotentietabellen**: `outbox_events` is gebouwd en staat in [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §11 (P1.2). `idempotency_keys` volgt nog.
 6. **Foutformaat, paginering, statuscodes en veldnaamconventie** (paragraaf 4): voorstellen, nog niet vastgesteld.
 7. **Ondersteuningsbeleid voor oudere appversies** en het mechanisme voor verplichte updates.
 8. **Rol van `packages/domain`** en de keuze voor schema's per module in PostgreSQL (paragraaf 1.2 en 10.1).

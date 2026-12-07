@@ -91,7 +91,7 @@ De bestaande Football Link-chart beperkt de toegang tot Redis al tot pods van de
 ## 6. Database
 
 - PostgreSQL, één database, gedeeld schema (D-021).
-- Vier rollen met gescheiden wachtwoorden; zie [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.1. De applicatie krijgt alleen de gegevens van `livcoach_app`; de migratietaak alleen die van `livcoach_owner`; de Control Plane alleen die van `livcoach_platform`.
+- Vijf rollen met gescheiden wachtwoorden; zie [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.1. De applicatie krijgt alleen de gegevens van `livcoach_app` (`DATABASE_URL_APP`); de migratietaak alleen die van `livcoach_owner`; de Control Plane alleen die van `livcoach_platform`; de outbox-relay in de workers alleen die van `livcoach_worker` (`DATABASE_URL_WORKER`, D-128), naast `livcoach_app` voor tenantjobs. Elk wachtwoord is een eigen geheim in Vault.
 - Een pooler in transactiemodus tussen applicatie en database. Het isolatieontwerp is daarop afgestemd. Migraties gebruiken een directe verbinding.
 - Continue WAL-archivering naar off-site opslag voor PITR.
 - Geen service van het type LoadBalancer of NodePort, geen ingress.

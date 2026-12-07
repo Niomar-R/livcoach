@@ -36,8 +36,10 @@ jobs:
 
       - run: pnpm build
 
-  # Databasetests: echte PostgreSQL, als livcoach_app/livcoach_platform (geen mocks).
-  # Catalogustest, tenantisolatietests en migratietest (up -> down -> up); zie database/README.md.
+  # Database- en integratietests: echte PostgreSQL en Redis, als livcoach_app/livcoach_platform
+  # (geen mocks). Catalogus-, isolatie- en migratietests (up -> down -> up) in database/, API-flows
+  # (login, sessies, uitnodigen, herstel, platformbeheerders, rate limiting) in apps/api en de
+  # outbox-relay met mail in services/workers; zie database/README.md.
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -55,10 +57,22 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
       DATABASE_URL_MIGRATE: postgresql://livcoach_owner:livcoach_owner_dev@127.0.0.1:5432/livcoach
       DATABASE_URL_APP: postgresql://livcoach_app:livcoach_app_dev@127.0.0.1:5432/livcoach
       DATABASE_URL_PLATFORM: postgresql://livcoach_platform:livcoach_platform_dev@127.0.0.1:5432/livcoach
+      DATABASE_URL_WORKER: postgresql://livcoach_worker:livcoach_worker_dev@127.0.0.1:5432/livcoach
     steps:
       - uses: actions/checkout@v4
 
@@ -82,3 +96,7 @@ jobs:
 
       - name: Databasetests
         run: pnpm --filter @livcoach/database test:db
+
+      # Bouwt eerst @livcoach/database en @livcoach/domain (turbo: dependsOn ^build).
+      - name: Integratietests (API en workers)
+        run: pnpm test:int
