@@ -7,6 +7,9 @@ WORKDIR /repo
 FROM base AS build
 COPY . .
 RUN pnpm install --frozen-lockfile --filter @livcoach/web...
+# Intern adres van de API voor de same-origin proxy (rewrite, bij het bouwen vastgelegd; D-129).
+ARG API_INTERNAL_URL=http://api:4000
+ENV API_INTERNAL_URL=${API_INTERNAL_URL}
 RUN pnpm --filter @livcoach/web build
 
 # Next.js "standalone" bevat alleen de benodigde productie-afhankelijkheden.

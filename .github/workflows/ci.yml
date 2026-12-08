@@ -262,10 +262,16 @@ jobs:
       - name: Rooktest Control Plane
         run: pnpm --filter @livcoach/admin test:e2e
 
+      # Na de Control Plane-test: beide gebruiken API-poort 4000.
+      - name: Rooktest Trainer Web
+        run: pnpm --filter @livcoach/web test:e2e
+
       - name: Rapport bewaren bij falen
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-test-results
-          path: apps/admin/test-results
+          path: |
+            apps/admin/test-results
+            apps/web/test-results
           retention-days: 7

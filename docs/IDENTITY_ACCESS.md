@@ -332,3 +332,15 @@ Het verversingstoken roteert en hergebruik trekt de sessie in (§12.2). De clien
 **Rechten (zes, migratie `..080100`).** Personeel: `crm.packages.read|write` (pakketten definiëren en aan klanten koppelen, module `crm`) en `scheduling.appointments.read|write` (module `scheduling`). Klant, alleen-lezen en alleen het eigen dossier: `crm.self.packages` en `scheduling.self.appointments`. Standaardtoewijzing: `owner` alle (36 in totaal), `trainer` de vier personeelsrechten naast het CRM-beheer, `client` de twee nieuwe `self`-rechten naast de vier uit P2.2. `create_system_roles` is aangepast en een backfill kent ze toe aan bestaande ondernemingen. Rechten waarmee een klant iets afsluit, boekt of wijzigt bestaan niet (D-008).
 
 **Routes.** `/crm/packages` en `/crm/clients/:clientId/packages` (module `crm`, personeel), `/crm/me/packages` (klant); `/scheduling/appointments` (module `scheduling`, personeel) en `/scheduling/me/appointments` (klant). Het dossier van de klant volgt uit de sessie; er is geen `clientId` in pad of query van de klantroutes en geen schrijfroute. Een object van een andere onderneming (pakket, koppeling, afspraak, klant of trainer) is 404. Aanmaken van een pakket, een koppeling en een afspraak accepteert een `Idempotency-Key`. Zie ook [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md) §9.
+
+## 17. Zoals gebouwd (P2.4): Trainer Web
+
+**Tenantbepaling.** De onderneming volgt uit de host: `<slug>.<basisdomein>` (lokaal `<slug>.localhost:3000`; basisdomein via `TRAINER_WEB_BASE_DOMAIN`). De server haalt de onderneming op via `POST /auth/tenant-lookup` (alleen actieve ondernemingen; anders een neutrale foutpagina) en cachet dat kort (30 s) om de rate limit niet te raken. Voor de sessie zelf geldt nog steeds alleen de geverifieerde sessie, nooit de host of invoer van de client. De host moet in `API_CORS_ORIGINS` staan (exact of één wildcardlabel op een gepunt basisdomein).
+
+**Cookies en CSRF.** Browser praat alleen met de eigen origin; een rewrite stuurt `/api/v1/{auth,tenant,crm,scheduling,public}` naar de API (D-129). Host-only cookies (`__Host-lc_at`, `__Host-lc_csrf`), `SameSite=Strict`, Origin-controle plus double-submit token. Verversen is geserialiseerd (Web Lock plus in-flight). Het Control Plane-pad wordt niet geproxied.
+
+**Eigen rechten.** `GET /tenant/access` (alleen aanmelding, geen module) geeft de gesorteerde rechten van de ingelogde gebruiker, voor de navigatie (D-127). Personeel is wie ten minste één recht zonder `.self.` heeft.
+
+**Klantaccounts.** Een klant kan zich op Trainer Web niet gebruiken: na het aanmelden volgt de rechtencontrole, daarna afmelden en een melding.
+
+**Beperking mail-links.** Links in mails (`/invitations/<token>`, `/reset-password?token=`) komen uit `PUBLIC_BASE_URL` van de workers en bevatten geen slug. De pagina's werken daarom op de root-host én op een ondernemingshost. Advies voor later: de slug in de uitnodigingspreview of in de mail opnemen.

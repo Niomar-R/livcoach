@@ -289,3 +289,7 @@ Uit de roadmap, onderdeel infrastructuur:
 - Manier van ontsluiten naar internet.
 - Deploymentrepository: nieuw of binnen de bestaande (§11.1).
 - Uitgaande bestemming voor de SMTP-server van Vimexx (D-110) in §5.
+
+### 8.2 Zoals gebouwd (P2.4): opslagproxy voor Trainer Web
+
+Ondertekende URL's gelden voor één publieke host (`S3_PUBLIC_BASE`). Lokaal gaat de browser via de route `/storage/` van Trainer Web (zelfde origin, geen CORS op de opslag) naar de opslag. In productie moet de ingress `/storage/` per ondernemingshost naar de opslag sturen met een vaste `X-Forwarded-Host`; er is geen cluster- of deploymentwijziging gedaan.

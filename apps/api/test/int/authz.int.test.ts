@@ -331,6 +331,27 @@ describe('autorisatie: lagen 1 tot en met 4, entitlements, rechten, tenantisolat
     });
   });
 
+  describe('eigen rechten (navigatie, D-127)', () => {
+    it('GET /tenant/access: de rechten van de rollen, voor elke ingelogde gebruiker', async () => {
+      const owner = (await get('/tenant/access', a.owner).expect(200)).body.permissions as string[];
+      const trainer = (await get('/tenant/access', trainerA).expect(200)).body
+        .permissions as string[];
+      const client = (await get('/tenant/access', clientA).expect(200)).body
+        .permissions as string[];
+      expect(owner).toEqual(expect.arrayContaining(['crm.clients.read', 'tenants.modules.manage']));
+      expect(trainer).toContain('crm.clients.read');
+      expect(trainer).not.toContain('tenants.modules.manage');
+      expect(client.length).toBeGreaterThan(0);
+      expect(client.every((code) => code.includes('.self.'))).toBe(true);
+      expect(client).not.toContain('crm.clients.read');
+    });
+
+    it('GET /tenant/access vraagt een tenantsessie', async () => {
+      await http(app).get(`${API}/tenant/access`).expect(401);
+      await http(app).get(`${API}/tenant/access`).set(bearer(admin.token)).expect(401);
+    });
+  });
+
   describe('laag 3: module-entitlements', () => {
     it('GET /tenant/modules: effectieve modules voor elke ingelogde gebruiker (navigatie, D-127)', async () => {
       for (const who of [a.owner, trainerA, clientA]) {

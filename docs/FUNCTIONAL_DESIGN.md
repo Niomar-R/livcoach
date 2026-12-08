@@ -623,3 +623,17 @@ Gebouwd in de API (module `crm`): CL-01 tot en met CL-06 en CL-08, IN-01 tot en 
 ## 10. Zoals gebouwd (P2.3): pakketten en planning
 
 Gebouwd in de API: CL-09 tot en met CL-12 (module `crm`) en PL-01 tot en met PL-04 (module `scheduling`). Pakketten: definiëren, wijzigen, archiveren, koppelen aan een klant met een momentopname van naam, omschrijving, prijs (centen plus valuta) en looptijd; een einddatum volgt uit de looptijd als de trainer er geen opgeeft; een koppeling sluit eenmalig af (ended of cancelled). De klant ziet de eigen koppelingen alleen-lezen. Afspraken: aanmaken, wijzigen, annuleren en afronden (alleen na het begintijdstip) door de trainer, met filters op periode, klant, trainer en status, gepagineerd op begintijd; de klant ziet de eigen afspraken zonder interne notitie en zonder trainer-id. Eén trainer of klant kan niet twee afspraken tegelijk hebben (409 `appointment_overlap`, D-135, voorstel). Nog niet: herinneringen (`appointment_reminders`, P8), facturatie op basis van een pakket (P7, D-125 blijft open), de Trainer Web UI (P2.4), export- en wisjobs (P2.5). PL-05 volgt in P8.
+
+## 11. Zoals gebouwd (P2.4): Trainer Web
+
+Gebouwd in `apps/web` (Next.js, Nederlands, responsief tot tablet, toetsenbordbedienbaar met zichtbare focus en gekoppelde foutmeldingen). Alle logica zit in de API; de frontend toont, valideert alleen de vorm en stuurt door (regel 5 en 6). Bedragen zijn gehele centen en worden alleen opgemaakt (nl-NL).
+
+- **Inloggen en herstel**: aanmelden, wachtwoord vergeten, wachtwoord herstellen, medewerkersuitnodiging accepteren. Een klantaccount krijgt een nette melding en wordt direct afgemeld (de klant-app volgt in een latere fase).
+- **Dashboard (basis)**: afspraken van vandaag en deze week, laatst aangemaakte klanten en openstaande medewerkersuitnodigingen, uitsluitend uit bestaande endpoints. *Aanname bij D-115, die open blijft:* de inhoud van het dashboard is niet vastgesteld; dit is een bewust minimale invulling zonder nieuwe API.
+- **Klanten**: lijst met zoeken, statusfilter en paginering; aanmaken; detail met tabs Profiel, Doelen, Voorkeuren, Notities, Intake, Documenten (upload, scanstatus, downloaden), Toestemmingen en statushistorie, Pakketten; uitnodigen, opnieuw sturen, intrekken; archiveren en status wijzigen.
+- **Pakketten**: definiëren, wijzigen, archiveren en aan een klant koppelen.
+- **Planning**: week- en dagoverzicht, afspraak aanmaken, wijzigen, annuleren en afronden; API-fouten zoals een overlap (409, D-135 blijft voorstel) worden getoond.
+- **Instellingen**: modules aan/uit (eigenaar), medewerkers uitnodigen en rollen, sessies intrekken, eigen sessies, wachtwoord wijzigen.
+- **Navigatie** (D-127): menu uit de effectieve modules plus de eigen rechten; een uitgeschakelde module geeft geen menu-item en bij een directe URL een 403-pagina. Een klant van een andere onderneming geeft 404.
+
+Niet geautomatiseerd getest: visuele controle van de responsiviteit en een screenreader-doorloop.

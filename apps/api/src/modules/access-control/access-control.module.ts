@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AuditModule } from '../audit/audit.module.js';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module.js';
+import { OwnAccessController } from './api/access.controller.js';
 import { AuthorizationGuard } from './api/authorization.guard.js';
 import { PermissionService } from './application/permission.service.js';
 
@@ -13,6 +14,7 @@ import { PermissionService } from './application/permission.service.js';
 @Global()
 @Module({
   imports: [AuditModule, SubscriptionsModule],
+  controllers: [OwnAccessController],
   providers: [PermissionService, { provide: APP_GUARD, useClass: AuthorizationGuard }],
   exports: [PermissionService],
 })
