@@ -176,6 +176,13 @@ export async function flushRateLimits(redis: Redis): Promise<void> {
 }
 
 /** Leest ontvanger en token uit onverwerkte outbox-events, zoals de mailworker dat doet. */
+/**
+ * Geheimen van outbox-events die een test-relay al heeft verwerkt. Bij verwerken wordt het geheim uit
+ * de outbox gewist; zonder dit register mist een test die de mail leest een uitnodiging zodra een
+ * meelopende relay (bijv. `startFileWorkers`) het event eerder oppakt dan de test.
+ */
+export const relayedOutboxSecrets = new Map<string, string>();
+
 export async function readOutboxSecrets(
   ownerUrl: string,
   eventType: string,
@@ -184,18 +191,25 @@ export async function readOutboxSecrets(
   await c.connect();
   try {
     const { rows } = await c.query(
-      `SELECT id, payload FROM outbox_events WHERE event_type = $1 AND processed_at IS NULL ORDER BY created_at`,
+      `SELECT id, payload FROM outbox_events WHERE event_type = $1 ORDER BY created_at`,
       [eventType],
     );
     const key = Buffer.from(TEST_ENV.OUTBOX_SECRET_KEY as string, 'base64');
-    return rows.map((r) => ({
-      eventId: r.id as string,
-      ...(JSON.parse(openSecret(r.payload.secret as string, key, 'outbox.v1')) as {
-        to: string;
-        token: string;
-        tenantName: string;
-      }),
-    }));
+    return rows.flatMap((r) => {
+      const secret =
+        (r.payload.secret as string | undefined) ?? relayedOutboxSecrets.get(r.id as string);
+      if (!secret) return [];
+      return [
+        {
+          eventId: r.id as string,
+          ...(JSON.parse(openSecret(secret, key, 'outbox.v1')) as {
+            to: string;
+            token: string;
+            tenantName: string;
+          }),
+        },
+      ];
+    });
   } finally {
     await c.end();
   }

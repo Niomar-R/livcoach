@@ -19,7 +19,7 @@ import { Queue, type Worker } from 'bullmq';
 import pg from 'pg';
 import { crc32 } from 'node:zlib';
 import type { INestApplication } from '@nestjs/common';
-import { TEST_ENV, type TestEnv } from './helpers.js';
+import { TEST_ENV, type TestEnv, relayedOutboxSecrets } from './helpers.js';
 import { API, bearer, http } from './world.js';
 
 /** Het standaard EICAR-testbestand: onschadelijk, door elke virusscanner als virus herkend. */
@@ -106,6 +106,14 @@ export async function startFileWorkers(env: TestEnv): Promise<FileWorkers> {
     purge: new Queue<FileJobData>(FILE_PURGE_QUEUE, { connection, prefix }),
   };
   const mailQueue = new Queue(MAIL_QUEUE, { connection, prefix });
+  // Bewaart het (versleutelde) geheim van elke doorgezette mail, zodat tests die de mail lezen niet
+  // afhangen van wie eerst is: de test of deze meelopende relay.
+  const capturingMailQueue = {
+    add: (name: string, data: { eventId: string; secret: string }, opts?: unknown) => {
+      relayedOutboxSecrets.set(data.eventId, data.secret);
+      return mailQueue.add(name, data as never, opts as never);
+    },
+  };
   const deps = {
     db: appDb,
     storage: new S3ObjectStorage(loadS3Config(TEST_ENV as unknown as NodeJS.ProcessEnv)),
@@ -121,7 +129,7 @@ export async function startFileWorkers(env: TestEnv): Promise<FileWorkers> {
   const timer = setInterval(() => {
     if (running || stopped) return;
     running = true;
-    relayOutbox(relayDb, mailQueue as never, 50, undefined, queues)
+    relayOutbox(relayDb, capturingMailQueue as never, 50, undefined, queues)
       .catch(() => undefined)
       .finally(() => {
         running = false;
