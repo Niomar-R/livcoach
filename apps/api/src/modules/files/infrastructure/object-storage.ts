@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream';
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -46,8 +47,12 @@ export interface ObjectStoragePort {
   }): Promise<{ url: string; expiresAt: Date }>;
   /** Kopgegevens van een object, of `null` als het niet bestaat. */
   head(key: string): Promise<ObjectHead | null>;
-  /** Inhoud als stroom (voor de logolevering via de API). */
+  /** Inhoud als stroom (voor de logolevering via de API en de export van klantdocumenten). */
   read(key: string): Promise<Readable>;
+  /** Schrijft een door het platform zelf gemaakt object (de export-ZIP van Privacy); nooit invoer van een gebruiker. */
+  put(input: { key: string; body: Buffer; mimeType: string }): Promise<void>;
+  /** Verwijdert een object; idempotent. Alleen voor het opruimen van een mislukte export. */
+  delete(key: string): Promise<void>;
 }
 
 /** Oorsprong van een absolute publieke basis (`https://host/prefix` geeft `https://host`), anders `undefined`. */
@@ -174,6 +179,24 @@ export class S3ObjectStorage implements ObjectStoragePort {
       new GetObjectCommand({ Bucket: this.config.storage.bucket, Key: key }),
     );
     return out.Body as Readable;
+  }
+
+  async put(input: { key: string; body: Buffer; mimeType: string }): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.config.storage.bucket,
+        Key: input.key,
+        Body: input.body,
+        ContentType: input.mimeType,
+        ContentLength: input.body.length,
+      }),
+    );
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.config.storage.bucket, Key: key }),
+    );
   }
 }
 

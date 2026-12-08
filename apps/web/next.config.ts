@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
   // dus cookies zijn host-only (`__Host-`), SameSite=Strict en er is geen CORS nodig. Alleen de routes van
   // de tenantkant: nooit `/api/v1/platform/` (Control Plane). Uploads gaan via `/storage` (route handler).
   async rewrites() {
-    return ['auth', 'tenant', 'crm', 'scheduling', 'public'].map((area) => ({
+    return ['auth', 'tenant', 'crm', 'scheduling', 'privacy', 'public'].map((area) => ({
       source: `/api/v1/${area}/:path*`,
       destination: `${apiInternalUrl}/api/v1/${area}/:path*`,
     }));

@@ -77,6 +77,26 @@ describe('TenantClient', () => {
     expect(calls[5]?.body).toBe('{"enabled":false}');
   });
 
+  it('privacy: pad, methode, bevestigingsnaam en Idempotency-Key', async () => {
+    const { client, calls } = setup();
+    await client.requestClientExport('c 1', 'k1');
+    await client.clientExportDownloadUrl('e1');
+    await client.requestClientDeletion('c1', 'Anna de Vries', 'k2');
+    await client.cancelClientDeletion('d1');
+    await client.listClientDeletions({ clientId: 'c1' });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'POST /api/v1/privacy/clients/c%201/exports',
+      'POST /api/v1/privacy/exports/e1/download-url',
+      'POST /api/v1/privacy/clients/c1/deletions',
+      'POST /api/v1/privacy/deletions/d1/cancel',
+      'GET /api/v1/privacy/deletions?clientId=c1',
+    ]);
+    expect(calls[0]?.headers['Idempotency-Key']).toBe('k1');
+    expect(calls[2]?.body).toBe('{"confirmName":"Anna de Vries"}');
+    expect(calls[2]?.headers['Idempotency-Key']).toBe('k2');
+    expect(calls[3]?.headers['Idempotency-Key']).toBeUndefined();
+  });
+
   it('laat includeArchived weg als het niet aan staat', async () => {
     const { client, calls } = setup();
     await client.listNotes('c1');

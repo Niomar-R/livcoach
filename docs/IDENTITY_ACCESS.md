@@ -337,10 +337,14 @@ Het verversingstoken roteert en hergebruik trekt de sessie in (§12.2). De clien
 
 **Tenantbepaling.** De onderneming volgt uit de host: `<slug>.<basisdomein>` (lokaal `<slug>.localhost:3000`; basisdomein via `TRAINER_WEB_BASE_DOMAIN`). De server haalt de onderneming op via `POST /auth/tenant-lookup` (alleen actieve ondernemingen; anders een neutrale foutpagina) en cachet dat kort (30 s) om de rate limit niet te raken. Voor de sessie zelf geldt nog steeds alleen de geverifieerde sessie, nooit de host of invoer van de client. De host moet in `API_CORS_ORIGINS` staan (exact of één wildcardlabel op een gepunt basisdomein).
 
-**Cookies en CSRF.** Browser praat alleen met de eigen origin; een rewrite stuurt `/api/v1/{auth,tenant,crm,scheduling,public}` naar de API (D-129). Host-only cookies (`__Host-lc_at`, `__Host-lc_csrf`), `SameSite=Strict`, Origin-controle plus double-submit token. Verversen is geserialiseerd (Web Lock plus in-flight). Het Control Plane-pad wordt niet geproxied.
+**Cookies en CSRF.** Browser praat alleen met de eigen origin; een rewrite stuurt `/api/v1/{auth,tenant,crm,scheduling,privacy,public}` naar de API (D-129). Host-only cookies (`__Host-lc_at`, `__Host-lc_csrf`), `SameSite=Strict`, Origin-controle plus double-submit token. Verversen is geserialiseerd (Web Lock plus in-flight). Het Control Plane-pad wordt niet geproxied.
 
 **Eigen rechten.** `GET /tenant/access` (alleen aanmelding, geen module) geeft de gesorteerde rechten van de ingelogde gebruiker, voor de navigatie (D-127). Personeel is wie ten minste één recht zonder `.self.` heeft.
 
 **Klantaccounts.** Een klant kan zich op Trainer Web niet gebruiken: na het aanmelden volgt de rechtencontrole, daarna afmelden en een melding.
 
 **Beperking mail-links.** Links in mails (`/invitations/<token>`, `/reset-password?token=`) komen uit `PUBLIC_BASE_URL` van de workers en bevatten geen slug. De pagina's werken daarom op de root-host én op een ondernemingshost. Advies voor later: de slug in de uitnodigingspreview of in de mail opnemen.
+
+## 18. Zoals gebouwd (P2.5): privacyrechten
+
+Twee nieuwe rechten (38 in totaal), beide standaard alleen voor `owner`: `privacy.export.request` (export aanvragen, lezen en downloaden) en `privacy.deletion.request` (verwijdering plannen, lezen en annuleren). Geen module-entitlement: Privacy is een basisonderdeel (`@NoModule`, D-124). Klanten hebben geen privacyrechten. Een andere onderneming krijgt 404, een ontbrekend recht 403. Migratie `20261208140100_privacy_permissions` met backfill voor bestaande ondernemingen.

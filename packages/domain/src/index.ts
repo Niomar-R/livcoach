@@ -61,3 +61,17 @@ export {
   type ConsentType,
   type IntakeAnswerType,
 } from './crm.js';
+export {
+  DELETION_DELAY_SECONDS,
+  DELETION_JOB_STATUSES,
+  DELETION_MAX_ATTEMPTS,
+  ERASED_SUBJECT_ID,
+  EXPORT_JOB_STATUSES,
+  EXPORT_TTL_SECONDS,
+  deletionExecuteAfter,
+  exportExpiresAt,
+  fullNameMatches,
+  normalizeFullName,
+  type DeletionJobStatus,
+  type ExportJobStatus,
+} from './privacy.js';

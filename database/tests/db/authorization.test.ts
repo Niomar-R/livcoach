@@ -37,12 +37,15 @@ const P23_STAFF = [
   'scheduling.appointments.write',
 ];
 const P23_SELF = ['crm.self.packages', 'scheduling.self.appointments'];
+// P2.5: Privacy; standaard alleen voor de rol owner.
+const P25_OWNER_ONLY = ['privacy.deletion.request', 'privacy.export.request'];
 const PERMISSIONS_CURRENT = [
   'audit.logs.read',
   ...CRM_STAFF,
   ...CRM_SELF,
   ...P23_STAFF,
   ...P23_SELF,
+  ...P25_OWNER_ONLY,
   'files.files.read',
   'files.files.read_all',
   'files.files.upload',
@@ -216,8 +219,8 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
       const db = await createScratchDatabase(false);
       try {
         runMigrateDeploy(db.urls.migrate);
-        const reverted = await migrateDown(db.urls.migrate, 11);
-        expect(reverted).toHaveLength(11);
+        const reverted = await migrateDown(db.urls.migrate, 13);
+        expect(reverted).toHaveLength(13);
         const o = new pg.Client({ connectionString: db.urls.migrate });
         await o.connect();
         try {

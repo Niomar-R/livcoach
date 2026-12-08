@@ -298,6 +298,51 @@ test('personeel uitnodigen, accepteren en wachtwoord herstellen', async ({ page 
   await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
 });
 
+test('privacy: export aanvragen en downloaden; verwijdering plannen en annuleren', async ({
+  page,
+}) => {
+  const name = `Privacy Klant${suffix}`;
+  await loginOwnerA(page);
+  await page.getByRole('link', { name: 'Klanten', exact: true }).click();
+  await page.getByRole('link', { name: 'Klant aanmaken' }).click();
+  await page.getByLabel('Voornaam').fill('Privacy');
+  await page.getByLabel('Achternaam').fill(`Klant${suffix}`);
+  await page.getByLabel('E-mailadres').fill(`privacy-${suffix}@example.com`);
+  await page.getByRole('button', { name: 'Klant aanmaken' }).click();
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+
+  // Export: wordt asynchroon samengesteld, daarna downloadbaar via een ondertekende URL.
+  await page.getByRole('tab', { name: 'Privacy' }).click();
+  await page.getByRole('button', { name: 'Export aanmaken' }).click();
+  const exportRow = page.getByRole('listitem').filter({ hasText: 'Klaar' });
+  await expect(exportRow).toBeVisible({ timeout: 60_000 });
+  const urlResponse = page.waitForResponse((r) => r.url().includes('/download-url'));
+  await exportRow.getByRole('button', { name: 'Downloaden' }).click();
+  const { url } = (await (await urlResponse).json()) as { url: string };
+  // De ondertekende URL gaat via de eigen oorsprong; het resultaat is een ZIP.
+  const zip = await page.request.get(new URL(url, A).toString());
+  expect(zip.status()).toBe(200);
+  expect((await zip.body()).subarray(0, 2).toString('latin1')).toBe('PK');
+
+  // Verwijderen kan pas na archiveren.
+  await expect(page.getByText(/Archiveer eerst het dossier/u)).toBeVisible();
+  await page.getByRole('button', { name: 'Dossier archiveren' }).click();
+  await page.getByRole('button', { name: 'Archiveren', exact: true }).click();
+  await expect(page.getByText('Dossier gearchiveerd.')).toBeVisible();
+  await page.getByRole('button', { name: 'Verwijdering plannen' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Volledige naam').fill('Verkeerde Naam');
+  await dialog.getByRole('button', { name: 'Verwijdering plannen' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await dialog.getByLabel('Volledige naam').fill(name);
+  await dialog.getByRole('button', { name: 'Verwijdering plannen' }).click();
+  await expect(page.getByText('Gepland', { exact: false }).first()).toBeVisible();
+
+  // Annuleren binnen de bedenktijd.
+  await page.getByRole('button', { name: 'Annuleren' }).click();
+  await expect(page.getByText('Geannuleerd').first()).toBeVisible();
+});
+
 test('onderneming A kan via haar subdomein geen klant van B openen (404)', async ({ page }) => {
   await loginOwnerA(page);
   await page.goto(`${A}/klanten/${process.env.E2E_CLIENT_B_ID as string}`);

@@ -15,8 +15,10 @@ import type {
   CreateClientInput,
   CreateDocumentInput,
   CreatePackageInput,
+  DeletionJob,
   DocumentUpload,
   DownloadUrl,
+  ExportJob,
   Goal,
   IntakeDetail,
   IntakeForm,
@@ -26,6 +28,7 @@ import type {
   LinkPackageInput,
   ListAppointmentsQuery,
   ListClientsQuery,
+  ListPrivacyJobsQuery,
   ListUsersQuery,
   OwnAccess,
   OwnSession,
@@ -509,6 +512,57 @@ export class TenantClient extends CookieTransport {
   completeAppointment(id: string): Promise<Appointment> {
     return this.request('POST', `/api/v1/scheduling/appointments/${enc(id)}/complete`, {
       body: {},
+    });
+  }
+
+  // --- privacy (P2.5): export en verwijdering van klantgegevens -------------------------------
+
+  requestClientExport(clientId: string, idempotencyKey?: string): Promise<ExportJob> {
+    return this.request('POST', `/api/v1/privacy/clients/${enc(clientId)}/exports`, {
+      body: {},
+      ...withIdem(idempotencyKey),
+    });
+  }
+
+  listClientExports(query: ListPrivacyJobsQuery = {}): Promise<Page<ExportJob>> {
+    return this.request('GET', '/api/v1/privacy/exports', { query: { ...query } });
+  }
+
+  getClientExport(exportId: string): Promise<ExportJob> {
+    return this.request('GET', `/api/v1/privacy/exports/${enc(exportId)}`);
+  }
+
+  /** Ondertekende GET (60 s) voor een klare export; elke uitgifte komt in de auditlog. */
+  clientExportDownloadUrl(exportId: string): Promise<DownloadUrl> {
+    return this.request('POST', `/api/v1/privacy/exports/${enc(exportId)}/download-url`, {
+      body: {},
+    });
+  }
+
+  /** Plant een verwijdering (klant moet gearchiveerd zijn; `confirmName` is de volledige naam). */
+  requestClientDeletion(
+    clientId: string,
+    confirmName: string,
+    idempotencyKey?: string,
+  ): Promise<DeletionJob> {
+    return this.request('POST', `/api/v1/privacy/clients/${enc(clientId)}/deletions`, {
+      body: { confirmName },
+      ...withIdem(idempotencyKey),
+    });
+  }
+
+  listClientDeletions(query: ListPrivacyJobsQuery = {}): Promise<Page<DeletionJob>> {
+    return this.request('GET', '/api/v1/privacy/deletions', { query: { ...query } });
+  }
+
+  getClientDeletion(deletionId: string): Promise<DeletionJob> {
+    return this.request('GET', `/api/v1/privacy/deletions/${enc(deletionId)}`);
+  }
+
+  cancelClientDeletion(deletionId: string, idempotencyKey?: string): Promise<DeletionJob> {
+    return this.request('POST', `/api/v1/privacy/deletions/${enc(deletionId)}/cancel`, {
+      body: {},
+      ...withIdem(idempotencyKey),
     });
   }
 }

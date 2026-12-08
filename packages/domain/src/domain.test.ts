@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DELETION_DELAY_SECONDS,
+  EXPORT_TTL_SECONDS,
+  deletionExecuteAfter,
+  exportExpiresAt,
+  fullNameMatches,
+} from './privacy.js';
+import {
   base32Decode,
   base32Encode,
   buildStorageKey,
@@ -138,5 +145,22 @@ describe('buildStorageKey', () => {
     expect(a.startsWith(`tenants/${t}/files/${f}-`)).toBe(true);
     expect(a).not.toBe(buildStorageKey(t, f));
     expect(a).toMatch(/^tenants\/[0-9a-f-]+\/files\/[0-9a-f-]+-[A-Za-z0-9_-]{32}$/u);
+  });
+});
+
+describe('privacy: termijnen en naambevestiging', () => {
+  const t0 = new Date('2030-01-01T00:00:00Z');
+  it('een export vervalt na 7 dagen en een verwijdering heeft 7 dagen bedenktijd (tijd is injecteerbaar)', () => {
+    expect(EXPORT_TTL_SECONDS).toBe(7 * 86400);
+    expect(DELETION_DELAY_SECONDS).toBe(7 * 86400);
+    expect(exportExpiresAt(t0).toISOString()).toBe('2030-01-08T00:00:00.000Z');
+    expect(deletionExecuteAfter(t0).toISOString()).toBe('2030-01-08T00:00:00.000Z');
+    expect(exportExpiresAt(t0, 60).toISOString()).toBe('2030-01-01T00:01:00.000Z');
+  });
+  it('de volledige naam moet overeenkomen (spaties en hoofdletters genegeerd, geen deelnaam)', () => {
+    expect(fullNameMatches('jan  de   Vries', 'Jan', 'de Vries')).toBe(true);
+    expect(fullNameMatches('Jan', 'Jan', 'de Vries')).toBe(false);
+    expect(fullNameMatches('Jan de Vri', 'Jan', 'de Vries')).toBe(false);
+    expect(fullNameMatches('', 'Jan', 'de Vries')).toBe(false);
   });
 });

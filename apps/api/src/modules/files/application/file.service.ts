@@ -22,6 +22,8 @@ import { PermissionService } from '../../access-control/application/permission.s
 import { AuditService } from '../../audit/public/audit.service.js';
 import { IdentityService } from '../../identity/application/identity.service.js';
 import { HttpStatus } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import type { Readable } from 'node:stream';
 import { OBJECT_STORAGE, type ObjectStoragePort } from '../infrastructure/object-storage.js';
 
 export interface FileActor {
@@ -236,6 +238,118 @@ export class FileService {
       expiresInSeconds: this.config.storage.downloadUrlTtlSeconds,
     });
     return { url: signed.url, expiresAt: signed.expiresAt.toISOString() };
+  }
+
+  /**
+   * Leest de inhoud van een beschikbaar bestand van een andere module (Privacy-export van klantdocumenten). De
+   * AANROEPER heeft het recht al gecontroleerd; hier alleen de harde voorwaarden: doel en eigenaar kloppen en het
+   * bestand is `available` (schone scan). Geeft `null` voor een bestand dat niet (meer) leesbaar is
+   * (niet beschikbaar of object weg), zodat de export dat kan vermelden in plaats van te falen.
+   */
+  async readOwned(
+    tenantId: string,
+    fileId: string,
+    expected: { purpose: FilePurpose; ownerRef: string },
+  ): Promise<{ originalName: string | null; mimeType: string; body: Readable } | null> {
+    const file = await this.db.withTenant(tenantId, (tx) =>
+      tx.fileAsset.findFirst({ where: { id: fileId, tenantId } }),
+    );
+    if (
+      !file ||
+      file.purpose !== expected.purpose ||
+      file.ownerRef !== expected.ownerRef ||
+      file.status !== 'available'
+    ) {
+      return null;
+    }
+    try {
+      return {
+        originalName: file.originalName,
+        mimeType: file.mimeType,
+        body: await this.storage.read(file.storageKey),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Schrijft een door het platform zelf gemaakt bestand (de export-ZIP van Privacy) naar de opslag. Stap 1 van 2:
+   * daarna legt `recordGeneratedInTx` de metadata vast; mislukt dat, dan ruimt `discardObject` het object op.
+   * Dit is nooit een upload van een gebruiker: de inhoud is samengesteld uit gegevens en reeds gescande bestanden.
+   */
+  async putGeneratedObject(
+    tenantId: string,
+    input: { mimeType: string; bytes: Buffer },
+  ): Promise<{ id: string; storageKey: string; sizeBytes: number; checksum: string }> {
+    const id = uuidv7();
+    const storageKey = buildStorageKey(tenantId, id);
+    await this.storage.put({ key: storageKey, body: input.bytes, mimeType: input.mimeType });
+    return {
+      id,
+      storageKey,
+      sizeBytes: input.bytes.length,
+      checksum: createHash('sha256').update(input.bytes).digest('hex'),
+    };
+  }
+
+  /**
+   * Stap 2: de metadata van een platformbestand, direct `available` (schoon, `scan_detail = platform_generated`):
+   * de inhoud is door het platform gemaakt en wordt niet gescand. Alleen voor doelen die dit toestaan.
+   */
+  async recordGeneratedInTx(
+    tx: TenantTransaction,
+    tenantId: string,
+    actor: FileActor,
+    input: {
+      id: string;
+      storageKey: string;
+      purpose: FilePurpose;
+      ownerRef: string;
+      filename: string;
+      mimeType: string;
+      sizeBytes: number;
+      checksum: string;
+    },
+  ): Promise<void> {
+    const policy = FILE_PURPOSE_POLICIES[input.purpose];
+    if (input.purpose !== 'privacy_export' || input.sizeBytes > policy.maxBytes) {
+      throw new UnprocessableApiException(
+        'file_not_allowed',
+        'Dit bestand mag niet worden vastgelegd.',
+      );
+    }
+    await tx.fileAsset.create({
+      data: {
+        id: input.id,
+        tenantId,
+        purpose: input.purpose,
+        ownerModule: policy.ownerModule,
+        ownerRef: input.ownerRef,
+        storageKey: input.storageKey,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        checksum: input.checksum,
+        status: 'available',
+        scanResult: 'clean',
+        scanDetail: 'platform_generated',
+        scannedAt: new Date(),
+        originalName: sanitizeFilename(input.filename),
+        uploadedByType: actor.type,
+        uploadedBy: actor.id,
+      },
+    });
+    await this.audit.log(tx, tenantId, {
+      actor,
+      action: 'files.file.generated',
+      target: { type: 'file', id: input.id },
+      metadata: { purpose: input.purpose, sizeBytes: input.sizeBytes },
+    });
+  }
+
+  /** Ruimt een object op dat nooit is vastgelegd (mislukte export). Best effort; de fout wordt niet gegooid. */
+  async discardObject(storageKey: string): Promise<void> {
+    await this.storage.delete(storageKey).catch(() => undefined);
   }
 
   /** Status van een bestand van een andere module (zelfde voorwaarden als `ownedDownloadUrl`). */

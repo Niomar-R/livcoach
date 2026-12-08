@@ -26,3 +26,4 @@ export {
 } from './files/scanner.port.js';
 export type { ObjectStoragePort, StoredObject } from './files/storage.port.js';
 export { MAIL_QUEUE, relayOutbox, type FileQueues } from './outbox/outbox-relay.js';
+export { runPrivacyTick, type PrivacyTickResult } from './privacy/privacy-runner.js';

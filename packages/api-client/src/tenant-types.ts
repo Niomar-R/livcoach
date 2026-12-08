@@ -445,3 +445,42 @@ export interface ListAppointmentsQuery {
   trainerUserId?: string;
   status?: AppointmentStatus;
 }
+
+// --- privacy (P2.5) -----------------------------------------------------------------------------
+
+export type ExportJobStatus = 'queued' | 'generating' | 'ready' | 'failed' | 'expired';
+export type DeletionJobStatus = 'scheduled' | 'cancelled' | 'purging' | 'completed' | 'failed';
+
+export interface ExportJob {
+  id: string;
+  clientId: string | null;
+  status: ExportJobStatus | string;
+  requestedAt: string;
+  startedAt: string | null;
+  readyAt: string | null;
+  expiresAt: string | null;
+  expiredAt: string | null;
+  sizeBytes: number | null;
+  errorCode: string | null;
+}
+
+export interface DeletionJob {
+  id: string;
+  clientId: string | null;
+  clientName: string | null;
+  status: DeletionJobStatus | string;
+  requestedAt: string;
+  executeAfter: string;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  attempts: number;
+  executedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface ListPrivacyJobsQuery {
+  includeTotal?: boolean;
+  limit?: number;
+  cursor?: string;
+  clientId?: string;
+}

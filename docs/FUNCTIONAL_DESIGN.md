@@ -637,3 +637,5 @@ Gebouwd in `apps/web` (Next.js, Nederlands, responsief tot tablet, toetsenbordbe
 - **Navigatie** (D-127): menu uit de effectieve modules plus de eigen rechten; een uitgeschakelde module geeft geen menu-item en bij een directe URL een 403-pagina. Een klant van een andere onderneming geeft 404.
 
 Niet geautomatiseerd getest: visuele controle van de responsiviteit en een screenreader-doorloop.
+
+**Zoals gebouwd (P2.5): Privacy.** Een eigenaar kan in het klantdossier (tab Privacy) een export aanvragen (ZIP met alle gegevens en documenten, 7 dagen downloadbaar) en, bij een gearchiveerd dossier, na het typen van de volledige naam een verwijdering plannen die na 7 dagen wordt uitgevoerd en tot dan kan worden geannuleerd (D-136).

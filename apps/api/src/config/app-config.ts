@@ -61,6 +61,8 @@ export interface AppConfig {
   /** Levensduren van caches en idempotentie-opslag (seconden). De database blijft leidend. */
   cache: { permissionTtlSeconds: number; entitlementTtlSeconds: number };
   idempotencyTtlSeconds: number;
+  /** Privacy (P2.5, D-136): levensduur van een export en bedenktijd van een verwijdering, in seconden. */
+  privacy: { exportTtlSeconds: number; deletionDelaySeconds: number };
   rateLimits: {
     loginAccount: RateLimitRule;
     loginIp: RateLimitRule;
@@ -229,6 +231,10 @@ export function loadConfig(env: Env = process.env): AppConfig {
       entitlementTtlSeconds: int(env, 'ENTITLEMENT_CACHE_TTL_SECONDS', 60),
     },
     idempotencyTtlSeconds: int(env, 'IDEMPOTENCY_TTL_SECONDS', DAY),
+    privacy: {
+      exportTtlSeconds: int(env, 'PRIVACY_EXPORT_TTL_SECONDS', 7 * DAY),
+      deletionDelaySeconds: int(env, 'PRIVACY_DELETION_DELAY_SECONDS', 7 * DAY),
+    },
     rateLimits: {
       loginAccount: rule(env, 'LOGIN_ACCOUNT', 10, 15 * MINUTE),
       loginIp: rule(env, 'LOGIN_IP', 60, 15 * MINUTE),

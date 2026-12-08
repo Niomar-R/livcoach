@@ -874,3 +874,71 @@ model Appointment {
   @@index([tenantId, trainerUserId, startsAt])
   @@map("appointments")
 }
+
+// Module Privacy (P2.5, D-124, D-136). Soort: tenant. Bewust zonder Prisma-relaties: de (samengestelde) foreign keys,
+// CHECK's, triggers, grants en policies staan in de migratie `20261208120000_privacy`. `client_id` is nullable omdat
+// het wissen van een klant de verwijzing naar het dossier laat vervallen (ON DELETE SET NULL (client_id)).
+model DataExportJob {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  clientId    String?   @map("client_id") @db.Uuid
+  status      String    @default("queued")
+  fileId      String?   @map("file_id") @db.Uuid
+  requestedBy String    @map("requested_by") @db.Uuid
+  requestedAt DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  startedAt   DateTime? @map("started_at") @db.Timestamptz(6)
+  readyAt     DateTime? @map("ready_at") @db.Timestamptz(6)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  expiredAt   DateTime? @map("expired_at") @db.Timestamptz(6)
+  errorCode   String?   @map("error_code")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, clientId, requestedAt])
+  @@map("data_export_jobs")
+}
+
+model DataDeletionJob {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  clientId      String?   @map("client_id") @db.Uuid
+  scope         String    @default("client")
+  status        String    @default("scheduled")
+  requestedBy   String    @map("requested_by") @db.Uuid
+  requestedAt   DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  executeAfter  DateTime  @map("execute_after") @db.Timestamptz(6)
+  cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy   String?   @map("cancelled_by") @db.Uuid
+  cancelReason  String?   @map("cancel_reason")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(6)
+  lastErrorCode String?   @map("last_error_code")
+  executedAt    DateTime? @map("executed_at") @db.Timestamptz(6)
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(6)
+  fileIds       String[]  @default([]) @map("file_ids") @db.Uuid
+  result        Json?
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, clientId])
+  @@index([status, executeAfter])
+  @@map("data_deletion_jobs")
+}
+
+// Lijst van uitgevoerde verwijderingen zonder persoonsgegevens, voor het opnieuw toepassen na een backup-herstel
+// (SECURITY_PRIVACY.md §8). `client_ref` is een SHA-256 over `tenant_id:client_id`.
+model DataErasureLedger {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  jobId       String    @map("job_id") @db.Uuid
+  clientRef   String    @map("client_ref")
+  erasedAt    DateTime  @default(now()) @map("erased_at") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  counts      Json      @default("{}")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, jobId])
+  @@map("data_erasure_ledger")
+}

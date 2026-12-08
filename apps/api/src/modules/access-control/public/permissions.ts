@@ -1,5 +1,5 @@
 /**
- * De rechten van P1, P2.1, P2.2 en P2.3 (IDENTITY_ACCESS.md §7.3), vorm `module.onderwerp.actie`. De bron van waarheid is de
+ * De rechten van P1, P2.1, P2.2, P2.3 en P2.5 (IDENTITY_ACCESS.md §7.3), vorm `module.onderwerp.actie`. De bron van waarheid is de
  * tabel `permissions` (vaste lijst via migraties); deze constanten maken typefouten in
  * `@RequiresPermission` onmogelijk en een test controleert dat beide lijsten gelijk zijn.
  * Latere fases voegen hier hun rechten toe, samen met een migratie.
@@ -41,6 +41,8 @@ export const PERMISSIONS = {
   schedulingAppointmentsRead: 'scheduling.appointments.read',
   schedulingAppointmentsWrite: 'scheduling.appointments.write',
   schedulingSelfAppointments: 'scheduling.self.appointments',
+  privacyExportRequest: 'privacy.export.request',
+  privacyDeletionRequest: 'privacy.deletion.request',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

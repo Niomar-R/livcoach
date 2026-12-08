@@ -23,6 +23,7 @@ import { DocumentsTab } from './DocumentsTab';
 import { GoalsTab, NotesTab, PreferencesTab } from './DossierTabs';
 import { IntakeTab } from './IntakeTab';
 import { ClientPackagesTab } from './PackagesTab';
+import { PrivacyTab } from './PrivacyTab';
 import { ProfileTab } from './ProfileTab';
 
 export default function ClientDetailPage() {
@@ -47,6 +48,11 @@ export default function ClientDetailPage() {
     { id: 'consents', label: 'Toestemmingen', show: can('crm.consents.read') },
     { id: 'history', label: 'Statusgeschiedenis', show: can('crm.clients.read') },
     { id: 'packages', label: 'Pakketten', show: pkgsOn && can('crm.packages.read') },
+    {
+      id: 'privacy',
+      label: 'Privacy',
+      show: can('privacy.export.request') || can('privacy.deletion.request'),
+    },
   ].filter((t) => t.show);
 
   async function changeStatus(status: ClientStatus) {
@@ -128,6 +134,13 @@ export default function ClientDetailPage() {
             {tab === 'documents' ? <DocumentsTab clientId={id} /> : null}
             {tab === 'consents' ? <ConsentsTab clientId={id} /> : null}
             {tab === 'history' ? <HistoryTab clientId={id} /> : null}
+            {tab === 'privacy' ? (
+              <PrivacyTab
+                clientId={id}
+                clientName={fullName(detail.data)}
+                archived={detail.data.archivedAt != null}
+              />
+            ) : null}
             {tab === 'packages' ? <ClientPackagesTab clientId={id} /> : null}
           </Tabs>
           <ConfirmDialog

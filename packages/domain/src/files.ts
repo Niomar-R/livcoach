@@ -24,7 +24,12 @@ export const SCAN_RESULTS = [
 ] as const;
 export type ScanResult = (typeof SCAN_RESULTS)[number];
 
-export const FILE_PURPOSES = ['tenant_logo', 'document', 'client_document'] as const;
+export const FILE_PURPOSES = [
+  'tenant_logo',
+  'document',
+  'client_document',
+  'privacy_export',
+] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 export interface ImageLimits {
@@ -37,7 +42,7 @@ export interface ImageLimits {
 export interface FilePurposePolicy {
   purpose: FilePurpose;
   /** Module die het bestand bezit (kolom `owner_module`). */
-  ownerModule: 'tenants' | 'files' | 'crm';
+  ownerModule: 'tenants' | 'files' | 'crm' | 'privacy';
   /** Toegestane, daadwerkelijk gedetecteerde typen (magic bytes). Verder niets. */
   allowedMimeTypes: readonly string[];
   maxBytes: number;
@@ -72,6 +77,14 @@ export const FILE_PURPOSE_POLICIES: Readonly<Record<FilePurpose, FilePurposePoli
     ownerModule: 'crm',
     allowedMimeTypes: ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'],
     maxBytes: 10 * MIB,
+  },
+  // Export-ZIP van de Privacy-module (P2.5, D-136): door het platform gegenereerd (nooit geüpload door een
+  // gebruiker), `owner_ref` is de exportjob. Alleen bereikbaar via de Privacy-endpoints.
+  privacy_export: {
+    purpose: 'privacy_export',
+    ownerModule: 'privacy',
+    allowedMimeTypes: ['application/zip'],
+    maxBytes: 100 * MIB,
   },
 };
 

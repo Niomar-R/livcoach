@@ -113,4 +113,12 @@ export const TENANT_API_OPERATIONS = [
   'PATCH /api/v1/scheduling/appointments/{appointmentId}',
   'POST /api/v1/scheduling/appointments/{appointmentId}/cancel',
   'POST /api/v1/scheduling/appointments/{appointmentId}/complete',
+  'POST /api/v1/privacy/clients/{clientId}/exports',
+  'GET /api/v1/privacy/exports',
+  'GET /api/v1/privacy/exports/{exportId}',
+  'POST /api/v1/privacy/exports/{exportId}/download-url',
+  'POST /api/v1/privacy/clients/{clientId}/deletions',
+  'GET /api/v1/privacy/deletions',
+  'GET /api/v1/privacy/deletions/{deletionId}',
+  'POST /api/v1/privacy/deletions/{deletionId}/cancel',
 ] as const;

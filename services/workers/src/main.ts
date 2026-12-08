@@ -9,6 +9,7 @@ import { createFilePurgeWorker, createFileScanWorker } from './files/file-worker
 import { S3ObjectStorage, loadS3Config } from './files/s3.adapter.js';
 import { createMailWorker } from './mail/mail-worker.js';
 import { SmtpMailAdapter, loadSmtpConfig } from './mail/smtp.adapter.js';
+import { runPrivacyTick } from './privacy/privacy-runner.js';
 import { MAIL_QUEUE, relayOutbox, type MailJobData } from './outbox/outbox-relay.js';
 
 const connection = getRedisConnection();
@@ -77,11 +78,32 @@ const interval = setInterval(
   Number(process.env.OUTBOX_POLL_MS ?? 2000),
 );
 
+// Privacy (P2.5): verwijderingen uitvoeren en afronden, verlopen exports laten vervallen. Alles via de
+// SECURITY DEFINER-functies van de workerrol; gelijktijdige workers claimen met FOR UPDATE SKIP LOCKED.
+let privacyRunning = false;
+const privacyInterval = setInterval(
+  () => {
+    if (privacyRunning || shuttingDown) return;
+    privacyRunning = true;
+    runPrivacyTick(db, { log: (m) => console.log(`[workers] ${m}`) })
+      .catch((error: unknown) =>
+        console.error(
+          `[workers] privacy-ronde mislukt: ${error instanceof Error ? error.message : 'onbekend'}`,
+        ),
+      )
+      .finally(() => {
+        privacyRunning = false;
+      });
+  },
+  Number(process.env.PRIVACY_POLL_MS ?? 30_000),
+);
+
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[workers] ${signal} ontvangen, afsluiten`);
   clearInterval(interval);
+  clearInterval(privacyInterval);
   await Promise.allSettled([
     mailWorker.close(),
     scanWorker.close(),
