@@ -251,9 +251,9 @@ describe('autorisatie: lagen 1 tot en met 4, entitlements, rechten, tenantisolat
         [a.id],
       );
       expect(rows).toEqual([
-        { key: 'client', n: 4 },
+        { key: 'client', n: 6 },
         { key: 'owner', n: Object.keys(PERMISSIONS).length },
-        { key: 'trainer', n: 15 },
+        { key: 'trainer', n: 19 },
       ]);
     });
 

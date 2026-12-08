@@ -123,7 +123,7 @@ Coaching by Gerr heeft één persoon die eigenaar en trainer tegelijk is. Die kr
 - Een recht heeft de vorm `module.onderwerp.actie`, bijvoorbeeld `crm.clients.read`, `training.plans.write`, `finance.invoices.issue`.
 - De lijst is vast en wordt beheerd via migraties (`permissions`). Een onderneming kan geen rechten verzinnen.
 - Rechten met financiële of onomkeerbare gevolgen zijn afzonderlijk: `finance.invoices.issue`, `finance.credit_notes.create`, `privacy.deletion.execute`.
-- CRM (P2.2) staat in §15.
+- CRM (P2.2) staat in §15; pakketten en afspraken (P2.3) in §16.
 - De volledige lijst per module wordt opgesteld in de fase die de module bouwt en in dit document bijgewerkt.
 
 ### 7.4 Module-entitlements
@@ -326,3 +326,9 @@ Het verversingstoken roteert en hergebruik trekt de sessie in (§12.2). De clien
 **Klantuitnodiging (D-068).** `POST /crm/clients/:id/invitations` (recht `crm.clients.invite`, `Idempotency-Key`), `resend`, `DELETE`. Een uitnodiging hoort bij één dossier (`tenant_invitations.client_id`) en heeft rol `client`; de algemene personeelsroute weigert de rol `client`. Een gewijzigd e-mailadres of archiveren maakt openstaande uitnodigingen ongeldig. Het preview-endpoint toont de toestemmingsteksten. Bij accepteren zijn alle vereiste toestemmingen op de actuele versie verplicht, anders 422 `consent_required` en ontstaat geen account. In dezelfde transactie als het account koppelt de hook `clients.user_id` en legt `client_consents` vast (bron `invitation_accept`). Identity kent CRM niet: CRM registreert zich in de `InvitationHookRegistry`.
 
 **Toestemmingen.** Typen en versies staan in `@livcoach/domain` (`CONSENT_DEFINITIONS`): `health_data_processing` (vereist), `privacy_statement` (vereist), `progress_photos` (optioneel), versie `2026-12-concept-1`. De teksten zijn concept en moeten door de opdrachtgever en een jurist worden vastgesteld. Vastleggen door de trainer (`trainer_recorded`) of de klant (`client_app`); intrekken schrijft audit en een outboxgebeurtenis `crm.consent.withdrawn` (het effect op verwerking is nog niet gebouwd).
+
+## 16. Zoals gebouwd (P2.3): pakketten en afspraken
+
+**Rechten (zes, migratie `..080100`).** Personeel: `crm.packages.read|write` (pakketten definiëren en aan klanten koppelen, module `crm`) en `scheduling.appointments.read|write` (module `scheduling`). Klant, alleen-lezen en alleen het eigen dossier: `crm.self.packages` en `scheduling.self.appointments`. Standaardtoewijzing: `owner` alle (36 in totaal), `trainer` de vier personeelsrechten naast het CRM-beheer, `client` de twee nieuwe `self`-rechten naast de vier uit P2.2. `create_system_roles` is aangepast en een backfill kent ze toe aan bestaande ondernemingen. Rechten waarmee een klant iets afsluit, boekt of wijzigt bestaan niet (D-008).
+
+**Routes.** `/crm/packages` en `/crm/clients/:clientId/packages` (module `crm`, personeel), `/crm/me/packages` (klant); `/scheduling/appointments` (module `scheduling`, personeel) en `/scheduling/me/appointments` (klant). Het dossier van de klant volgt uit de sessie; er is geen `clientId` in pad of query van de klantroutes en geen schrijfroute. Een object van een andere onderneming (pakket, koppeling, afspraak, klant of trainer) is 404. Aanmaken van een pakket, een koppeling en een afspraak accepteert een `Idempotency-Key`. Zie ook [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md) §9.

@@ -18,6 +18,7 @@ import { type AuthContext, CurrentAuth } from '../../identity/public/auth-contex
 import { ConsentService } from '../application/consent.service.js';
 import { DocumentService } from '../application/document.service.js';
 import { IntakeService } from '../application/intake.service.js';
+import { PackageService } from '../application/package.service.js';
 import { SelfService } from '../application/self.service.js';
 import { RecordConsentDto, SaveAnswersDto } from './dto.js';
 
@@ -40,12 +41,21 @@ export class CrmSelfController {
     private readonly intakes: IntakeService,
     private readonly documents: DocumentService,
     private readonly consents: ConsentService,
+    private readonly packages: PackageService,
   ) {}
 
   @RequiresPermission(P.crmSelfRead)
   @Get()
   me(@CurrentAuth() auth: AuthContext) {
     return this.self.me(auth.tenantId as string, auth.subject);
+  }
+
+  /** De eigen pakketten, alleen-lezen (D-008, D-117); het dossier volgt uit de sessie. */
+  @RequiresPermission(P.crmSelfPackages)
+  @Get('packages')
+  async listPackages(@CurrentAuth() auth: AuthContext) {
+    const client = await this.self.ownClient(auth.tenantId as string, auth.subject);
+    return this.packages.listOwn(auth.tenantId as string, client.id);
   }
 
   @RequiresPermission(P.crmSelfIntake)

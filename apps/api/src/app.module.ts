@@ -7,6 +7,7 @@ import { CrmModule } from './modules/crm/crm.module.js';
 import { FilesModule } from './modules/files/files.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
 import { PlatformIdentityModule } from './modules/platform-identity/platform-identity.module.js';
+import { SchedulingModule } from './modules/scheduling/scheduling.module.js';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module.js';
 import { TenantsModule } from './modules/tenants/tenants.module.js';
 
@@ -25,6 +26,7 @@ import { TenantsModule } from './modules/tenants/tenants.module.js';
     TenantsModule,
     FilesModule,
     CrmModule,
+    SchedulingModule,
   ],
   controllers: [HealthController],
 })

@@ -155,8 +155,8 @@ Alle tabellen zijn tenanttabellen.
 | `client_preferences` | `client_id`, `key`, `value` | Algemene voorkeuren. Voedingsvoorkeuren staan in `nutrition_preferences`. |
 | `client_consents` | `client_id`, `consent_type`, `version`, `granted_at`, `withdrawn_at` | Alleen toevoegen. Intrekken is een nieuwe tijdstempel, geen verwijdering. |
 | `client_status_history` | `client_id`, `from_status`, `to_status`, `changed_by`, `changed_at` | Alleen toevoegen. |
-| `coaching_packages` | `id`, `name`, `description`, `price_cents`, `currency`, `duration_days`, `status` | Toevoeging (D-117). Pakketten die de trainer aanbiedt. Een pakket in gebruik wordt gearchiveerd, niet gewijzigd: een nieuwe prijs is een nieuw pakket. |
-| `client_packages` | `id`, `client_id`, `package_id`, `starts_on`, `ends_on`, `status`, `price_cents`, `currency` | Toevoeging (D-117). Koppeling van een pakket aan een klant, alleen door de trainer (D-008). Prijs wordt bij koppelen vastgelegd, zodat een later gewijzigd pakket de afspraak met de klant niet verandert. |
+| `coaching_packages` | `id`, `name`, `description`, `price_cents`, `currency`, `duration_days`, `status` | Toevoeging (D-117). Pakketten die de trainer aanbiedt. Wijzigen mag (CL-09); lopende koppelingen houden hun momentopname (D-135), dus een nieuwe prijs verandert niets van wat een klant kreeg. Gearchiveerd (`status`, `archived_at`) is een pakket niet meer te koppelen. |
+| `client_packages` | `id`, `client_id`, `package_id`, `starts_on`, `ends_on`, `status`, `price_cents`, `currency` | Toevoeging (D-117). Koppeling van een pakket aan een klant, alleen door de trainer (D-008). Naam, omschrijving, prijs, valuta en looptijd worden bij koppelen vastgelegd (door de database), zodat een later gewijzigd pakket de afspraak met de klant niet verandert. Zoals gebouwd: §17. |
 
 Training, voeding, voortgang, communicatie en facturatie verwijzen altijd naar `clients (tenant_id, id)`, niet naar `users`.
 
@@ -253,7 +253,7 @@ Alle tabellen zijn tenanttabellen, behalve waar aangegeven.
 | `notification_preferences` | `user_id`, `channel`, `event_key`, `enabled` | |
 | `notification_templates` | `tenant_id` optioneel, `event_key`, `channel`, `subject`, `body` | Gemengd: platformsjablonen plus eigen varianten. |
 | `notification_deliveries` | `user_id`, `event_key`, `channel`, `status`, `sent_at`, `error` | |
-| `appointments` | `id`, `client_id`, `trainer_user_id`, `starts_at`, `ends_at`, `status`, `location` | Alleen de trainer maakt en wijzigt afspraken (D-008). Onderdeel van de MVP, fase P2 (D-114). |
+| `appointments` | `id`, `client_id`, `trainer_user_id`, `starts_at`, `ends_at`, `status`, `location` | Alleen de trainer maakt en wijzigt afspraken (D-008). Onderdeel van de MVP, fase P2 (D-114). Zoals gebouwd: §17. |
 | `appointment_reminders` | `appointment_id`, `remind_at`, `channel`, `sent_at` | Volgt met de communicatiefase (P8), omdat herinneringen via notificaties lopen. |
 
 ## 10. Facturatie
@@ -332,7 +332,7 @@ Migraties `20261207140000_files`, `20261207140100_files_permissions`, `202612071
 
 ## 16. Zoals gebouwd (P2.2): klantendossiers
 
-Migraties `20261207160000_crm`, `20261207160100_crm_files_invitations`, `20261207160200_crm_permissions`; elk met `down.sql`. De pakketten (`coaching_packages`, `client_packages`) en afspraken volgen in P2.3.
+Migraties `20261207160000_crm`, `20261207160100_crm_files_invitations`, `20261207160200_crm_permissions`; elk met `down.sql`. De pakketten (`coaching_packages`, `client_packages`) en afspraken staan in §17 (P2.3).
 
 **Tabellen (alle Tenant, UUIDv7, samengestelde FK's `(tenant_id, x_id)`, CHECK in plaats van enums).** `clients` (`user_id` nullable, uniek per onderneming; `email_normalized` uniek per onderneming; `status` prospect, active, paused, ended; `archived_at`; `intake_open_for_client`), `client_profiles` (1-op-1), `client_goals`, `client_preferences` (sleutel/waarde), `client_notes`, `intake_forms` en `intake_form_versions` (draft of published) en `intake_questions`, `client_intakes` (draft, submitted, completed) en `intake_answers`, `client_documents`, `client_consents`, `client_status_history`.
 
@@ -347,3 +347,26 @@ Migraties `20261207160000_crm`, `20261207160100_crm_files_invitations`, `2026120
 **Wissen.** `crm_erase_client(uuid)` (SECURITY DEFINER, tenant uit `app.tenant_id`, aparte `erase_definer`-policies voor de eigenaar) verwijdert alle gegevens van één klant en is het enige verwijderpad op de dossiertabellen. Fysiek wissen is onomkeerbaar en mag alleen via het verwijderproces van Privacy (`data_deletion_jobs`, D-124) in een worker: `EXECUTE` heeft daarom **alleen `livcoach_worker`**, niet `livcoach_app` (geen API-pad). De worker zet `app.tenant_id` met `set_config` in zijn eigen transactie (`WorkerDatabase.eraseCrmClient` in `@livcoach/database`); zonder context faalt de functie. In dezelfde transactie wordt elk gekoppeld `client_document`-bestand (in elke status) op `deleted` gezet en krijgt het een outbox-event `files.file.deleted` en een auditregel; de bestaande opruimjob verwijdert daarna het object uit de opslag, dus geen weesobjecten. De functie schrijft ook `crm.client.erased` (zonder persoonsgegevens) en geeft aantallen plus `file_ids` terug. Daarvoor bestaan `erase_definer_select` en `erase_definer_update` (alleen `client_document`, alleen de huidige tenant) op `file_assets` en `erase_definer_insert` op `audit_logs` voor de eigenaar.
 
 **Down-migraties.** `..160100` down verwijdert klantdocumenten en hun `file_assets`-rijen (destructief; alleen voor lokaal en testen). Migratietest: up, down, up.
+
+## 17. Zoals gebouwd (P2.3): pakketten en afspraken
+
+Migraties `20261208080000_packages_scheduling` en `20261208080100_packages_scheduling_permissions`; elk met `down.sql`. De gegenereerde Prisma-migratie is ongewijzigd op één punt na: de bestaande, al in P2.2 met ruwe SQL aangepaste foreign key van `tenant_invitations` (`SET NULL (client_id)`) is bewust niet opnieuw aangemaakt (bekend verschil tussen `schema.prisma` en de migraties; `prisma migrate diff` toont alleen dat).
+
+**Eigenaar.** `coaching_packages` en `client_packages` zijn van CRM (module key `crm`, D-117); `appointments` is van Scheduling (module key `scheduling`). Scheduling raakt `clients` niet aan: CRM biedt `ClientDirectory`, Identity biedt `IdentityService.isActiveStaff` (de trainer van een afspraak is actief personeel, nooit een klantaccount).
+
+**Tabellen (alle Tenant, UUIDv7, samengestelde FK's, CHECK in plaats van enums).**
+- `coaching_packages`: `name`, `description`, `price_cents` (bigint, 0 tot 1.000.000.000), `currency` (3 hoofdletters, standaard EUR), `duration_days` (leeg of 1 tot 3650), `status` (active, archived; samen met `archived_at` consistent).
+- `client_packages`: `client_id`, `package_id`, momentopname (`package_name`, `package_description`, `price_cents`, `currency`, `duration_days`), `starts_on`, `ends_on` (niet voor `starts_on`), `status` (active, ended, cancelled; `ended_at` gevuld precies als niet active).
+- `appointments`: `client_id`, `trainer_user_id` (samengestelde FK naar `users`), `starts_at`, `ends_at` (na begin, hoogstens 24 uur), `status` (planned, completed, cancelled, met `cancelled_at` en `completed_at` consistent), `title`, `location`, `is_online`, `notes` (intern, nooit voor de klant).
+
+**Prijshistorie.** De trigger `client_packages_guard` leest bij INSERT het pakket (`FOR SHARE`, dus een gelijktijdig archiveren wacht), weigert een gearchiveerd pakket en overschrijft de momentopname met de waarden van het pakket, ook als de applicatie iets anders meestuurt. Daarna zijn die kolommen, klant, pakket en aanmaakgegevens onveranderlijk; ook de kolomgrants van `livcoach_app` laten ze niet toe. Een koppeling sluit eenmalig af (active naar ended of cancelled) en is daarna onveranderlijk.
+
+**Overlap (D-135).** Uitsluitingsconstraints `appointments_trainer_no_overlap` en `appointments_client_no_overlap` (GiST, extensie `btree_gist`, `trusted` dus aan te maken door de database-eigenaar) op `(tenant_id, trainer_user_id of client_id, tstzrange(starts_at, ends_at))`, alleen voor niet-geannuleerde afspraken; halfopen, dus aansluiten mag. Gelijktijdige aanvragen kunnen de regel niet omzeilen (SQLSTATE 23P01, door de API vertaald naar 409 `appointment_overlap`).
+
+**Triggers.** `coaching_packages_guard`, `client_packages_guard`, `appointments_guard`: een nieuwe afspraak is altijd `planned`; klant en aanmaakgegevens zijn onveranderlijk; planned gaat eenmalig naar completed of cancelled en daarna verandert alleen `notes`; DELETE alleen voor de eigenaarsrol (via de wisfuncties).
+
+**RLS en grants.** Alle drie: `ENABLE` en `FORCE ROW LEVEL SECURITY`, `tenant_isolation` voor `livcoach_app` in dezelfde migratie als de tabel. `livcoach_app`: `coaching_packages` SELECT, INSERT, UPDATE; `client_packages` en `appointments` SELECT, INSERT en alleen kolomgrants voor UPDATE (periode en status, respectievelijk trainer, tijden, status, titel, locatie, notitie en tijdstempels); nergens DELETE (archiveren, annuleren, regel 7). `livcoach_platform`, `livcoach_worker` en `livcoach_readonly` hebben **geen enkele grant en geen policy** op deze tabellen (D-016, D-061, D-111); `database/tests/db/scheduling.test.ts` bewaakt dat, en `platform-boundary.int.test.ts` dat geen platformcontroller van een CRM- of Scheduling-provider afhangt.
+
+**Wissen (D-124).** `crm_erase_client` is vervangen (zelfde handtekening en rechten) en wist nu ook `client_packages`. Nieuw: `scheduling_erase_client(uuid)`, zelfde patroon (SECURITY DEFINER als eigenaar, tenant uit `app.tenant_id`, faalt zonder context, `erase_definer`-policies voor de eigenaar op `client_packages` en `appointments`, auditpolicy `erase_definer_insert_scheduling`, `EXECUTE` alleen `livcoach_worker`). **Volgorde:** eerst `scheduling_erase_client`, daarna `crm_erase_client`; afspraken verwijzen naar het dossier (RESTRICT), dus de omgekeerde volgorde faalt dicht. In `@livcoach/database`: `WorkerDatabase.eraseSchedulingClient`. De export loopt via `ClientDataPort` (CRM, nu met `packages`) en `ClientAppointmentsPort` (Scheduling).
+
+**Bekende schuld.** De aanmaaktrigger van `client_packages` hangt af van `coaching_packages`; beide zijn van CRM, dus binnen één module. De rol van de trainer (personeel, niet klant) wordt in de applicatie gecontroleerd, niet in de database.

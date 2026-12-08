@@ -17,6 +17,8 @@ export interface ClientDataExport {
     documents: Record<string, unknown>[];
     consents: Record<string, unknown>[];
     statusHistory: Record<string, unknown>[];
+    /** Pakketkoppelingen (P2.3) met de momentopname van naam, prijs, valuta en looptijd. */
+    packages: Record<string, unknown>[];
   };
   /** Bestanden (Files) die bij de export horen; de Privacy-module haalt ze via Files op. */
   fileIds: string[];
@@ -29,9 +31,12 @@ export interface ClientDataPort {
 }
 
 /**
+ * De afspraken van een klant exporteert Scheduling zelf (`ClientAppointmentsPort`): CRM raakt `appointments` niet aan.
+ *
  * Wissen van één klant is geen onderdeel van de API-poort: het loopt alleen via het verwijderproces van
  * Privacy (`data_deletion_jobs`, P2.5) in een worker, met `WorkerDatabase.eraseCrmClient` uit
  * `@livcoach/database` (database-functie `crm_erase_client`, EXECUTE alleen voor `livcoach_worker`). Die
  * markeert ook de bestanden van de klant als verwijderd en zet per bestand een outbox-event klaar, zodat de
- * opruimjob de objecten uit de opslag verwijdert.
+ * opruimjob de objecten uit de opslag verwijdert. `crm_erase_client` wist ook de pakketkoppelingen; de afspraken wist
+ * eerst `WorkerDatabase.eraseSchedulingClient` (afspraken verwijzen naar het dossier).
  */

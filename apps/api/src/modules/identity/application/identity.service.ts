@@ -32,6 +32,22 @@ export class IdentityService {
     return rows.map((r) => r.roleId);
   }
 
+  /**
+   * Is dit een actief personeelsaccount (rol owner of trainer) van de onderneming? Voor modules die een gebruiker
+   * als uitvoerder aanwijzen (Scheduling: trainer van een afspraak), zodat een klantaccount nooit trainer wordt.
+   */
+  async isActiveStaff(tx: TenantTransaction, tenantId: string, userId: string): Promise<boolean> {
+    const n = await tx.user.count({
+      where: {
+        tenantId,
+        id: userId,
+        status: 'active',
+        roles: { some: { tenantId, role: { key: { in: ['owner', 'trainer'] } } } },
+      },
+    });
+    return n > 0;
+  }
+
   /** Deactiveert een account en trekt alle sessies in. Het dossier blijft intact. */
   async deactivateUser(
     tenantId: string,

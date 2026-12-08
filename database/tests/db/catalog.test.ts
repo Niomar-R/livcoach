@@ -61,6 +61,9 @@ describe('catalogus: tenantisolatie aanwezig', () => {
         'client_preferences',
         'client_consents',
         'client_status_history',
+        'coaching_packages',
+        'client_packages',
+        'appointments',
       ]),
     );
   });

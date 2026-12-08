@@ -22,7 +22,7 @@ export class CrmPrivacyService implements ClientDataPort {
   exportClient(tenantId: string, clientId: string): Promise<ClientDataExport> {
     return this.db.withTenant(tenantId, async (tx) => {
       const client = await requireClient(tx, tenantId, clientId);
-      const [profile, goals, preferences, notes, intakes, documents, consents, history] =
+      const [profile, goals, preferences, notes, intakes, documents, consents, history, packages] =
         await Promise.all([
           tx.clientProfile.findFirst({ where: { tenantId, clientId } }),
           tx.clientGoal.findMany({ where: { tenantId, clientId }, orderBy: { id: 'asc' } }),
@@ -39,6 +39,7 @@ export class CrmPrivacyService implements ClientDataPort {
             where: { tenantId, clientId },
             orderBy: { id: 'asc' },
           }),
+          tx.clientPackage.findMany({ where: { tenantId, clientId }, orderBy: { id: 'asc' } }),
         ]);
       await this.audit.log(tx, tenantId, {
         actor: { type: 'system' },
@@ -123,6 +124,20 @@ export class CrmPrivacyService implements ClientDataPort {
             toStatus: h.toStatus,
             changedBy: h.changedBy,
             changedAt: iso(h.changedAt),
+          })),
+          packages: packages.map((p) => ({
+            id: p.id,
+            packageId: p.packageId,
+            name: p.packageName,
+            description: p.packageDescription,
+            priceCents: Number(p.priceCents),
+            currency: p.currency,
+            durationDays: p.durationDays,
+            startsOn: fromDateOnly(p.startsOn),
+            endsOn: fromDateOnly(p.endsOn),
+            status: p.status,
+            endedAt: isoOrNull(p.endedAt),
+            createdAt: iso(p.createdAt),
           })),
         },
       };

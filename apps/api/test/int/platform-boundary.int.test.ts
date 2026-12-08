@@ -6,6 +6,7 @@ import { resolveDeclaration } from '../../src/modules/access-control/public/decl
 import { AuditService } from '../../src/modules/audit/public/audit.service.js';
 import { APP_DATABASE } from '../../src/infrastructure/tokens.js';
 import { CrmModule } from '../../src/modules/crm/crm.module.js';
+import { SchedulingModule } from '../../src/modules/scheduling/scheduling.module.js';
 import { createTestEnv, type TestEnv } from './helpers.js';
 
 type Ctor = abstract new (...args: never[]) => unknown;
@@ -103,13 +104,13 @@ describe('architectuur: de Control Plane gebruikt nooit de applicatiedatabase (D
     expect(KNOWN_DEBT.size).toBe(0);
   });
 
-  it('geen enkele platformroute hangt (transitief) af van een CRM-provider: de Control Plane heeft geen toegang tot klantdossiers (D-016, D-111)', () => {
+  it('geen enkele platformroute hangt (transitief) af van een CRM- of Scheduling-provider: de Control Plane heeft geen toegang tot klantdossiers (D-016, D-111)', () => {
     const reflector = new Reflector();
     const scanner = new MetadataScanner();
     const crmProviders = new Set<unknown>();
     const platformControllers: Ctor[] = [];
     for (const moduleRef of env.app.get(ModulesContainer).values()) {
-      if (moduleRef.metatype === CrmModule) {
+      if (moduleRef.metatype === CrmModule || moduleRef.metatype === SchedulingModule) {
         for (const wrapper of moduleRef.providers.values()) {
           if (typeof wrapper.metatype === 'function') crmProviders.add(wrapper.metatype);
         }
@@ -130,7 +131,7 @@ describe('architectuur: de Control Plane gebruikt nooit de applicatiedatabase (D
         if (platform) platformControllers.push(metatype);
       }
     }
-    expect(crmProviders.size).toBeGreaterThanOrEqual(8);
+    expect(crmProviders.size).toBeGreaterThanOrEqual(12);
     const reaches = (cls: Ctor, seen = new Set<unknown>()): string[] | null => {
       if (seen.has(cls)) return null;
       seen.add(cls);

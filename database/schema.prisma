@@ -53,6 +53,9 @@ model Tenant {
   clientPreferences   ClientPreference[]
   clientConsents      ClientConsent[]
   clientStatusHistory ClientStatusHistory[]
+  coachingPackages    CoachingPackage[]
+  clientPackages      ClientPackage[]
+  appointments        Appointment[]
 
   @@map("tenants")
 }
@@ -146,13 +149,14 @@ model User {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  roles       UserRole[]
-  sessions    UserSession[]
-  resetTokens PasswordResetToken[]
-  fileGrants  FileAccessGrant[]
-  client      Client?
-  clientNotes ClientNote[]
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  roles        UserRole[]
+  sessions     UserSession[]
+  resetTokens  PasswordResetToken[]
+  fileGrants   FileAccessGrant[]
+  client       Client?
+  clientNotes  ClientNote[]
+  appointments Appointment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, emailNormalized])
@@ -529,6 +533,8 @@ model Client {
   consents      ClientConsent[]
   statusHistory ClientStatusHistory[]
   invitations   TenantInvitation[]
+  packages      ClientPackage[]
+  appointments  Appointment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, userId])
@@ -783,4 +789,88 @@ model ClientStatusHistory {
   @@unique([tenantId, id])
   @@index([tenantId, clientId, changedAt])
   @@map("client_status_history")
+}
+
+// Module CRM, pakketten (P2.3, D-117). Soort: tenant. Bedragen in centen plus valutacode (D-070).
+model CoachingPackage {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  name         String
+  description  String?
+  priceCents   BigInt    @map("price_cents")
+  currency     String    @default("EUR") @db.Char(3)
+  durationDays Int?      @map("duration_days")
+  status       String    @default("active")
+  archivedAt   DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdBy    String?   @map("created_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  clientPackages ClientPackage[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@map("coaching_packages")
+}
+
+// Koppeling pakket-klant. De kolommen `package_*`, `price_cents`, `currency` en `duration_days` zijn een
+// momentopname van het pakket op het moment van koppelen; een database-trigger vult ze en maakt ze onveranderlijk.
+model ClientPackage {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  clientId           String    @map("client_id") @db.Uuid
+  packageId          String    @map("package_id") @db.Uuid
+  packageName        String    @map("package_name")
+  packageDescription String?   @map("package_description")
+  priceCents         BigInt    @map("price_cents")
+  currency           String    @db.Char(3)
+  durationDays       Int?      @map("duration_days")
+  startsOn           DateTime  @map("starts_on") @db.Date
+  endsOn             DateTime? @map("ends_on") @db.Date
+  status             String    @default("active")
+  endedAt            DateTime? @map("ended_at") @db.Timestamptz(6)
+  createdBy          String?   @map("created_by") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client  Client          @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+  package CoachingPackage @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, clientId])
+  @@index([tenantId, packageId])
+  @@map("client_packages")
+}
+
+// Module Scheduling (P2.3, D-114). Soort: tenant. De overlapregels (uitsluitingsconstraints per trainer en per
+// klant) staan in de migratie; Prisma kan ze niet modelleren.
+model Appointment {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  clientId      String    @map("client_id") @db.Uuid
+  trainerUserId String    @map("trainer_user_id") @db.Uuid
+  startsAt      DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt        DateTime  @map("ends_at") @db.Timestamptz(6)
+  status        String    @default("planned")
+  title         String?
+  location      String?
+  isOnline      Boolean   @default(false) @map("is_online")
+  notes         String?
+  cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdBy     String?   @map("created_by") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant  Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  client  Client @relation(fields: [tenantId, clientId], references: [tenantId, id], onDelete: Restrict)
+  trainer User   @relation(fields: [tenantId, trainerUserId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, startsAt])
+  @@index([tenantId, clientId, startsAt])
+  @@index([tenantId, trainerUserId, startsAt])
+  @@map("appointments")
 }
