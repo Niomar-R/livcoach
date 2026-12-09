@@ -22,3 +22,7 @@ database/generated/
 # Playwright
 test-results/
 playwright-report/
+
+# Lokale code-indexen (graphify, CodeGraph)
+graphify-out/
+.codegraph/
