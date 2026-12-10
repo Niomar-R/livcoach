@@ -2,7 +2,7 @@
 
 Multi-tenant SaaS voor personal trainers, online coaches en coachingbedrijven. Eerste klant: Coaching by Gerr. LivCoach is een werknaam.
 
-Stand: fase P0 (projectfundament). Er is nog geen applicatiefunctionaliteit.
+Stand: P0, P1 en P2 gebouwd; volgende fase P3 (Trainingsmodule). Actuele stand, volgende stap en overdracht: `docs/STATUS.md`.
 
 ## Bron van waarheid
 
@@ -10,6 +10,7 @@ De documenten in `docs/` zijn leidend. Lees het relevante document voordat je ie
 
 | Document                        | Onderwerp                                                   |
 | ------------------------------- | ----------------------------------------------------------- |
+| `docs/STATUS.md`                | Waar we staan, volgende stap, overdracht                    |
 | `docs/DECISIONS.md`             | Register van alle beslissingen: vastgesteld, voorstel, open |
 | `docs/ROADMAP.md`               | Fases P0–P9, taken, acceptatietests                         |
 | `docs/PRODUCT_VISION.md`        | Doel, doelgroepen, MVP-scope                                |

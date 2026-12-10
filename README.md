@@ -1,6 +1,6 @@
 # LivCoach
 
-Multi-tenant SaaS voor personal trainers. Dit is een pnpm-workspace met Turborepo. Fase P0 levert alleen het skelet en de CI, nog geen applicatiefunctionaliteit.
+Multi-tenant SaaS voor personal trainers. Dit is een pnpm-workspace met Turborepo. Fases P0 tot en met P2 zijn gebouwd; zie [docs/STATUS.md](docs/STATUS.md) voor de actuele stand en de volgende stap.
 
 ## Vereisten
 
