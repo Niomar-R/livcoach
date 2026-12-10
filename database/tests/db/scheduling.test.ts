@@ -3,7 +3,13 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAppDatabase, createPlatformDatabase } from '../../src/index.js';
 import type { AppDatabase, PlatformDatabase } from '../../src/index.js';
-import { createScratchDatabase, uniqueSuffix, type ScratchDatabase } from './helpers.js';
+import { migrateDown } from '../../scripts/migrate-down.js';
+import {
+  createScratchDatabase,
+  runMigrateDeploy,
+  uniqueSuffix,
+  type ScratchDatabase,
+} from './helpers.js';
 
 const P23_TABLES = ['coaching_packages', 'client_packages', 'appointments'];
 
@@ -430,17 +436,19 @@ describe('Pakketten en afspraken: isolatie, grants, triggers, overlap en wisfunc
       );
     });
 
-    it('overlap: dezelfde trainer of dezelfde klant kan niet tweemaal tegelijk; aansluiten mag; een geannuleerde afspraak blokkeert niet', async () => {
+    it('overlap (D-135): dezelfde klant kan niet tweemaal tegelijk, dezelfde trainer wel; aansluiten mag; een geannuleerde afspraak blokkeert niet', async () => {
       const base = 10_000;
       await appointment(a, clientA, userA, base, base + 60);
-      await expect(appointment(a, clientA2, userA, base + 30, base + 90)).rejects.toThrow(
-        /appointments_trainer_no_overlap/,
-      );
+      // Een trainer mag twee klanten tegelijk hebben (duo- of groepstraining): exact hetzelfde tijdvak
+      // en een gedeeltelijke overlap.
+      const duo = await newClient(a, `duo-${uniqueSuffix()}@example.com`);
+      await appointment(a, duo, userA, base, base + 60);
+      await appointment(a, clientA2, userA, base + 30, base + 90);
       await expect(appointment(a, clientA, userA2, base + 30, base + 90)).rejects.toThrow(
         /appointments_client_no_overlap/,
       );
-      // Aansluitend (einde = begin) en een andere trainer met een andere klant zijn gewoon mogelijk.
-      await appointment(a, clientA2, userA, base + 60, base + 120);
+      // Aansluitend (einde = begin) is gewoon mogelijk, ook voor dezelfde klant.
+      await appointment(a, clientA2, userA, base + 90, base + 120);
       await appointment(a, clientA2, userA2, base + 120, base + 180);
       // Een geannuleerde afspraak telt niet mee, ook niet met dezelfde tijd.
       const cancelled = await appointment(a, clientA, userA2, base + 300, base + 360, 'cancelled');
@@ -450,19 +458,24 @@ describe('Pakketten en afspraken: isolatie, grants, triggers, overlap en wisfunc
       await appointment(b, clientB, userB, base, base + 60);
     });
 
-    it('de overlapregel houdt bij gelijktijdige aanvragen: van vier tegelijk lukt er precies één', async () => {
+    it('de overlapregel houdt bij gelijktijdige aanvragen: van vier tegelijk voor één klant (verschillende trainers) lukt er precies één', async () => {
       const base = 20_000;
+      const trainers = [userA, userA2];
       const results = await Promise.allSettled(
-        Array.from({ length: 4 }, () => appointment(a, clientA2, userA2, base, base + 45)),
+        Array.from({ length: 4 }, (_, i) =>
+          appointment(a, clientA2, trainers[i % 2] as string, base, base + 45),
+        ),
       );
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       for (const r of results.filter((x) => x.status === 'rejected')) {
-        expect(String((r as PromiseRejectedResult).reason)).toMatch(/no_overlap/);
+        expect(String((r as PromiseRejectedResult).reason)).toMatch(
+          /appointments_client_no_overlap/,
+        );
       }
       const rows = await asApp(
         a,
-        `SELECT 1 FROM appointments WHERE starts_at = $1 AND trainer_user_id = $2`,
-        [at(base), userA2],
+        `SELECT 1 FROM appointments WHERE starts_at = $1 AND client_id = $2`,
+        [at(base), clientA2],
       );
       expect(rows).toHaveLength(1);
     });
@@ -576,5 +589,119 @@ describe('Pakketten en afspraken: isolatie, grants, triggers, overlap en wisfunc
       ).toHaveLength(1);
       expect(await asApp(a, 'SELECT 1 FROM clients WHERE id = $1', [victim])).toHaveLength(0);
     });
+  });
+});
+
+// Eigen scratch-database: de gedeelde database hierboven bevat al overlappende trainerafspraken.
+describe('migratie 20261210090000_appointments_trainer_overlap: down en weer up (D-135)', () => {
+  const MIGRATION = '20261210090000_appointments_trainer_overlap';
+
+  it('down weigert zolang een trainer overlapt en laat dan alles staan; na annuleren herstelt down de trainerregel; up verwijdert haar weer', async () => {
+    const db = await createScratchDatabase();
+    const platform = createPlatformDatabase(db.urls.platform);
+    const appPool = new pg.Pool({ connectionString: db.urls.app, max: 1 });
+    const owner = new pg.Client({ connectionString: db.urls.migrate });
+    await owner.connect();
+    const asApp = async (tenantId: string, sql: string, params: unknown[]) => {
+      const c = await appPool.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+        const { rows } = await c.query<{ id: string }>(sql, params);
+        await c.query('COMMIT');
+        return rows;
+      } catch (error) {
+        await c.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        c.release();
+      }
+    };
+    const T0 = Date.parse('2030-01-01T09:00:00Z');
+    const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
+    const hasTrainerConstraint = async () =>
+      (
+        await owner.query(
+          `SELECT 1 FROM pg_constraint WHERE conname = 'appointments_trainer_no_overlap'`,
+        )
+      ).rowCount === 1;
+    const isApplied = async () =>
+      (
+        await owner.query(
+          `SELECT 1 FROM _prisma_migrations WHERE migration_name = $1 AND rolled_back_at IS NULL`,
+          [MIGRATION],
+        )
+      ).rowCount === 1;
+    try {
+      const s = uniqueSuffix();
+      const tenant = await platform.transaction(async (tx) => {
+        const t = await tx.tenant.create({
+          data: { name: 'T rb', slug: `rb-${s}`, loginCode: `RB${s}`, status: 'active' },
+        });
+        await platform.createSystemRolesIn(tx, t.id);
+        return t.id;
+      });
+      const [trainer] = await asApp(
+        tenant,
+        `INSERT INTO users (id, tenant_id, email, email_normalized, password_hash)
+         VALUES ($1, $2, 'rb@example.com', 'rb@example.com', 'x') RETURNING id`,
+        [randomUUID(), tenant],
+      );
+      const client = async (email: string) =>
+        (
+          await asApp(
+            tenant,
+            `INSERT INTO clients (id, tenant_id, first_name, last_name, email, email_normalized)
+             VALUES ($1, $2, 'F', 'L', $3, lower($3)) RETURNING id`,
+            [randomUUID(), tenant, email],
+          )
+        )[0]?.id as string;
+      const book = async (clientId: string, from: number, to: number) =>
+        (
+          await asApp(
+            tenant,
+            `INSERT INTO appointments (id, tenant_id, client_id, trainer_user_id, starts_at, ends_at)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+            [randomUUID(), tenant, clientId, trainer?.id, at(from), at(to)],
+          )
+        )[0]?.id as string;
+      const c1 = await client('rb1@example.com');
+      const c2 = await client('rb2@example.com');
+
+      // Na up: de trainerregel is weg, overlap voor de trainer is toegestaan.
+      expect(await hasTrainerConstraint()).toBe(false);
+      await book(c1, 0, 60);
+      const second = await book(c2, 30, 90);
+
+      // Down faalt dicht op de overlap: migratie blijft toegepast, geen constraint toegevoegd.
+      await expect(migrateDown(db.urls.migrate, 1)).rejects.toThrow(
+        /appointments_trainer_no_overlap/,
+      );
+      expect(await isApplied()).toBe(true);
+      expect(await hasTrainerConstraint()).toBe(false);
+
+      // Na annuleren van de overlappende afspraak slaagt down en geldt de oude, strengere regel weer.
+      await asApp(
+        tenant,
+        `UPDATE appointments SET status = 'cancelled', cancelled_at = now() WHERE id = $1`,
+        [second],
+      );
+      expect(await migrateDown(db.urls.migrate, 1)).toEqual([MIGRATION]);
+      expect(await isApplied()).toBe(false);
+      expect(await hasTrainerConstraint()).toBe(true);
+      await expect(book(c2, 30, 90)).rejects.toThrow(/appointments_trainer_no_overlap/);
+
+      // Weer up: de trainer mag weer overlappen, de klantregel staat er nog.
+      runMigrateDeploy(db.urls.migrate);
+      expect(await isApplied()).toBe(true);
+      expect(await hasTrainerConstraint()).toBe(false);
+      await book(c2, 30, 90);
+      await expect(book(c1, 10, 20)).rejects.toThrow(/appointments_client_no_overlap/);
+    } finally {
+      await owner.end();
+      await appPool.end();
+      await platform.disconnect();
+      await db.drop();
+    }
   });
 });

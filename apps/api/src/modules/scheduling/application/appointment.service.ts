@@ -108,18 +108,22 @@ function assertPeriod(startsAt: Date, endsAt: Date): void {
 }
 
 export class AppointmentOverlapException extends ConflictApiException {
-  constructor(who: 'trainer' | 'client') {
+  constructor(kind: 'client' | 'other') {
     super(
       'appointment_overlap',
-      who === 'trainer'
-        ? 'De trainer heeft op dit tijdstip al een afspraak.'
-        : 'De klant heeft op dit tijdstip al een afspraak.',
+      kind === 'client'
+        ? 'De klant heeft op dit tijdstip al een afspraak.'
+        : 'Er is op dit tijdstip al een afspraak.',
     );
   }
 }
 
-/** Herkent de uitsluitingsconstraints (SQLSTATE 23P01), ook als de driver de fout inpakt. */
-function overlapOf(error: unknown): 'trainer' | 'client' | null {
+/**
+ * Herkent een uitsluitingsconstraint (SQLSTATE 23P01), ook als de driver de fout inpakt. Alleen
+ * `appointments_client_no_overlap` geeft de klantmelding; een andere 23P01 krijgt een neutrale melding.
+ * Een trainer mag overlappen (D-135); daar bestaat geen constraint meer voor.
+ */
+function overlapOf(error: unknown): 'client' | 'other' | null {
   const seen = new Set<unknown>();
   let text = '';
   const walk = (e: unknown, depth: number) => {
@@ -129,10 +133,8 @@ function overlapOf(error: unknown): 'trainer' | 'client' | null {
     walk((e as { cause?: unknown }).cause, depth + 1);
   };
   walk(error, 0);
-  if (text.includes('appointments_trainer_no_overlap')) return 'trainer';
   if (text.includes('appointments_client_no_overlap')) return 'client';
-  if (text.includes('23P01')) return 'trainer';
-  return null;
+  return text.includes('23P01') ? 'other' : null;
 }
 
 export class AppointmentClosedException extends ConflictApiException {
@@ -152,7 +154,7 @@ export interface ListAppointmentsQuery extends PageQueryDto {
 /**
  * Afspraken (D-114, module Scheduling): alleen personeel met `scheduling.appointments.write` maakt, wijzigt,
  * annuleert en rondt af; de klant ziet de eigen afspraken alleen-lezen en kan niets boeken, verzetten of
- * annuleren (D-008). De overlapregel (één trainer en één klant niet twee afspraken tegelijk) staat als
+ * annuleren (D-008). De overlapregel (een klant niet twee afspraken tegelijk; een trainer mag wel) staat als
  * uitsluitingsconstraint in de database, dus ook gelijktijdige aanvragen kunnen haar niet omzeilen; de service
  * vertaalt de overtreding naar 409 `appointment_overlap`. Een dossier of afspraak van een andere onderneming
  * is 404. Niets wordt fysiek verwijderd (annuleren).
@@ -217,8 +219,8 @@ export class AppointmentService {
         return toAppointmentView(row, `${client.firstName} ${client.lastName}`);
       })
       .catch((error: unknown) => {
-        const who = overlapOf(error);
-        if (who) throw new AppointmentOverlapException(who);
+        const overlap = overlapOf(error);
+        if (overlap) throw new AppointmentOverlapException(overlap);
         throw error;
       });
   }
@@ -326,8 +328,8 @@ export class AppointmentService {
         return toAppointmentView(row, `${client.firstName} ${client.lastName}`);
       })
       .catch((error: unknown) => {
-        const who = overlapOf(error);
-        if (who) throw new AppointmentOverlapException(who);
+        const overlap = overlapOf(error);
+        if (overlap) throw new AppointmentOverlapException(overlap);
         throw error;
       });
   }

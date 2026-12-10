@@ -18,7 +18,7 @@ Fases P0, P1 en P2 zijn gebouwd, gecommit en groen in CI (laatste groene commit:
 
 Wat werkt: een onderneming wordt in de Control Plane aangemaakt, de eigenaar logt in op het eigen subdomein, beheert klanten, documenten, pakketten en afspraken, nodigt medewerkers en klanten uit, en kan klantgegevens exporteren en wissen. Tenantisolatie is afgedwongen met RLS (FORCE) en getest op API- en databaseniveau.
 
-Migraties (alle gecommit, nooit wijzigen; nieuwe migraties alleen met een latere timestamp): laatste is `20261208140100_privacy_permissions`.
+Migraties (alle gecommit, nooit wijzigen; nieuwe migraties alleen met een latere timestamp): laatste is `20261210090000_appointments_trainer_overlap`.
 
 ## 2. Volgende stap: P3 Trainingsmodule
 
@@ -38,7 +38,7 @@ Afgestemd met de opdrachtgever op 2026-12-10 (zie het wijzigingslog in [DECISION
 - Geen platformbasisset oefeningen in P3; elke onderneming legt eigen oefeningen aan, de tabellen zijn wel gemengd (D-137).
 - De klant kiest bij het registreren alleen uit vastgelegde alternatieven (D-138).
 - D-133 (logo) en de klantstatussen uit D-134 zijn bevestigd. De toestemmingsteksten blijven concept tot de jurist ze heeft beoordeeld.
-- D-135 gewijzigd: een trainer mag overlappende afspraken hebben, een klant niet. **Nog te bouwen vóór of naast P3.1:** een migratie die `appointments_trainer_no_overlap` verwijdert (met `down.sql`), en aanpassing van de overlaptests in `database/tests/db/scheduling.test.ts`, `apps/api/test/int/scheduling.int.test.ts` en `apps/web/e2e/trainer-web.spec.ts`, plus de foutafhandeling in `appointment.service.ts`.
+- D-135 gewijzigd: een trainer mag overlappende afspraken hebben, een klant niet. Gebouwd in migratie `20261210090000_appointments_trainer_overlap`, met aangepaste tests en foutafhandeling.
 - D-115 (dashboard) blijft open en valt buiten P3; de basisversie blijft.
 
 ## 3. Werkwijze (zoals tot nu toe)

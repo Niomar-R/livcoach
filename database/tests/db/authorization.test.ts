@@ -219,8 +219,8 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
       const db = await createScratchDatabase(false);
       try {
         runMigrateDeploy(db.urls.migrate);
-        const reverted = await migrateDown(db.urls.migrate, 13);
-        expect(reverted).toHaveLength(13);
+        const reverted = await migrateDown(db.urls.migrate, 14);
+        expect(reverted).toHaveLength(14);
         const o = new pg.Client({ connectionString: db.urls.migrate });
         await o.connect();
         try {

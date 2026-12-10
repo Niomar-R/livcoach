@@ -434,44 +434,44 @@ describe('Pakketten en afspraken (P2.3)', () => {
       expect(list.items).toHaveLength(1);
     });
 
-    it('overlap: dezelfde trainer of klant niet tweemaal tegelijk (409), aansluiten mag, annuleren geeft de tijd vrij', async () => {
+    it('overlap (D-135): dezelfde klant niet tweemaal tegelijk (409), dezelfde trainer wel; aansluiten mag, annuleren geeft de tijd vrij', async () => {
       const s = freshSlot();
       const first = await newAppointment(trainerA, c1.clientId, s);
-      const sameTrainer = await post('/scheduling/appointments', trainerA, {
+      // Een trainer mag twee klanten tegelijk hebben (duo- of groepstraining).
+      await post('/scheduling/appointments', trainerA, {
         clientId: c2.clientId,
         startsAt: iso(Date.parse(s.startsAt), 30),
         endsAt: iso(Date.parse(s.startsAt), 90),
-      }).expect(409);
-      expect(sameTrainer.body.code).toBe('appointment_overlap');
+      }).expect(201);
       const sameClient = await post('/scheduling/appointments', trainer2A, {
         clientId: c1.clientId,
         startsAt: iso(Date.parse(s.startsAt), 30),
         endsAt: iso(Date.parse(s.startsAt), 90),
       }).expect(409);
       expect(sameClient.body.code).toBe('appointment_overlap');
-      // Aansluitend en een andere trainer met een andere klant: gewoon mogelijk.
-      await post('/scheduling/appointments', trainerA, {
-        clientId: c2.clientId,
+      // Aansluitend voor dezelfde klant: gewoon mogelijk.
+      await post('/scheduling/appointments', trainer2A, {
+        clientId: c1.clientId,
         startsAt: s.endsAt,
         endsAt: iso(Date.parse(s.endsAt), 60),
       }).expect(201);
-      await post('/scheduling/appointments', trainer2A, {
-        clientId: c2.clientId,
-        ...freshSlot(),
-      }).expect(201);
-      // Verschuiven naar een bezette tijd wordt ook geweigerd; naar een vrije tijd lukt.
-      const other = await newAppointment(trainerA, c2.clientId);
+      // Verschuiven naar een tijd waarop de klant bezet is wordt ook geweigerd.
+      const other = await newAppointment(trainerA, c1.clientId);
       await patch(`/scheduling/appointments/${other.id}`, trainerA, s).expect(409);
+      // Annuleren geeft de tijd van de klant vrij.
       await post(`/scheduling/appointments/${first.id}/cancel`, trainerA).expect(200);
-      await post('/scheduling/appointments', trainerA, { clientId: c2.clientId, ...s }).expect(201);
+      await patch(`/scheduling/appointments/${other.id}`, trainerA, s).expect(200);
     });
 
-    it('gelijktijdige aanmaak van dezelfde tijd voor één trainer: precies één lukt, de rest is 409 (invariant, geen timingaanname)', async () => {
+    it('gelijktijdige aanmaak van dezelfde tijd voor één klant (verschillende trainers): precies één lukt, de rest is 409 (invariant, geen timingaanname)', async () => {
       const s = freshSlot();
-      const clients = [c1.clientId, c2.clientId];
+      const trainers = [trainerA, trainer2A];
       const results = await Promise.all(
         Array.from({ length: 3 }, (_, i) =>
-          post('/scheduling/appointments', trainerA, { clientId: clients[i % 2] as string, ...s }),
+          post('/scheduling/appointments', trainers[i % 2] as Account, {
+            clientId: c1.clientId,
+            ...s,
+          }),
         ),
       );
       const statuses = results.map((r) => r.status);
@@ -480,8 +480,8 @@ describe('Pakketten en afspraken (P2.3)', () => {
       const rows = await queryAs(
         env,
         a.id,
-        `SELECT 1 FROM appointments WHERE trainer_user_id = $1 AND starts_at = $2`,
-        [trainerA.id, s.startsAt],
+        `SELECT 1 FROM appointments WHERE client_id = $1 AND starts_at = $2`,
+        [c1.clientId, s.startsAt],
       );
       expect(rows).toHaveLength(1);
     });

@@ -146,14 +146,18 @@ describe('TenantClient', () => {
 
   it('geeft foutcode en details van de API door (overlap)', async () => {
     const { client } = setup(() =>
-      json(409, { code: 'appointment_overlap', message: 'Overlap.', details: { with: 'trainer' } }),
+      json(409, {
+        code: 'appointment_overlap',
+        message: 'Overlap.',
+        details: { field: 'startsAt' },
+      }),
     );
     const error = (await client
       .createAppointment({ clientId: 'c', startsAt: 's', endsAt: 'e' })
       .catch((e: unknown) => e)) as ApiError;
     expect(error.status).toBe(409);
     expect(error.code).toBe('appointment_overlap');
-    expect(error.details).toEqual({ with: 'trainer' });
+    expect(error.details).toEqual({ field: 'startsAt' });
   });
 
   it('de operatielijst is uniek en bevat elk gebruikt pad', () => {

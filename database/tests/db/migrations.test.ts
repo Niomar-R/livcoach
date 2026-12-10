@@ -23,11 +23,18 @@ async function snapshot(url: string) {
        WHERE n.nspname = 'public' ORDER BY 1`,
     );
     const policies = await c.query(`SELECT tablename, policyname FROM pg_policies ORDER BY 1, 2`);
+    const constraints = await c.query(
+      `SELECT cl.relname, co.conname FROM pg_constraint co
+       JOIN pg_class cl ON cl.oid = co.conrelid
+       JOIN pg_namespace n ON n.oid = cl.relnamespace
+       WHERE n.nspname = 'public' AND cl.relname <> '_prisma_migrations' ORDER BY 1, 2`,
+    );
     const applied = await c.query(`SELECT migration_name FROM _prisma_migrations ORDER BY 1`);
     return {
       tables: tables.rows,
       funcs: funcs.rows,
       policies: policies.rows,
+      constraints: constraints.rows,
       applied: applied.rows.map((r) => r.migration_name),
     };
   } finally {
@@ -100,7 +107,7 @@ describe('migraties: lege database, up, down, up', () => {
     const reverted = await migrateDown(scratch.urls.migrate, migrations.length);
     expect(reverted).toEqual([...migrations].reverse());
     const empty = await snapshot(scratch.urls.migrate);
-    expect(empty).toEqual({ tables: [], funcs: [], policies: [], applied: [] });
+    expect(empty).toEqual({ tables: [], funcs: [], policies: [], constraints: [], applied: [] });
 
     runMigrateDeploy(scratch.urls.migrate);
     expect(await snapshot(scratch.urls.migrate)).toEqual(first);

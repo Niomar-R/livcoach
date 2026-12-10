@@ -10,7 +10,13 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiCookieAuth, ApiCreatedResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiCookieAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   type IdempotencyContext,
   Idempotent,
@@ -46,7 +52,8 @@ export class AppointmentsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({
-    description: 'De nieuwe afspraak; 409 `appointment_overlap` bij een overlap.',
+    description:
+      'De nieuwe afspraak; 409 `appointment_overlap` als de klant op dat tijdstip al een afspraak heeft.',
   })
   async create(
     @CurrentAuth() auth: AuthContext,
@@ -70,6 +77,10 @@ export class AppointmentsController {
 
   @RequiresPermission(P.schedulingAppointmentsWrite)
   @Patch(':appointmentId')
+  @ApiOkResponse({
+    description:
+      'De gewijzigde afspraak; 409 `appointment_overlap` als de klant op het nieuwe tijdstip al een afspraak heeft.',
+  })
   update(
     @CurrentAuth() auth: AuthContext,
     @Param('appointmentId', uuid()) id: string,
