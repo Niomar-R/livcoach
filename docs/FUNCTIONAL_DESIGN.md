@@ -285,8 +285,8 @@ Bedrijfsregels:
 - Een uitgevoerde training verwijst naar de schemaversie waarop deze is gebaseerd.
 - Een trainingsregistratie van de klant wordt idempotent verwerkt: een dubbele inzending leidt niet tot een dubbele registratie (zie [MOBILE_APP.md](MOBILE_APP.md) voor het gedrag van de app).
 - De klant mag afwijken van het voorgeschreven aantal sets, herhalingen en gewicht bij het registreren; de afwijking wordt vastgelegd als werkelijk uitgevoerd, het voorschrift blijft ongewijzigd.
-- Een klant wijzigt het schema zelf niet. Het kiezen van een alternatieve oefening door de klant is niet in scope tenzij de trainer die alternatieven heeft vastgelegd; open punt of de klant alternatieven kan kiezen of alleen de trainer (zie hoofdstuk 8).
-- De oefeningendatabase is centraal (platformniveau) of eigen aan de onderneming; die verdeling staat in [DATABASE_DESIGN.md](DATABASE_DESIGN.md).
+- Een klant wijzigt het schema zelf niet. Bij het registreren kan de klant een alternatieve oefening kiezen, maar alleen uit de alternatieven die bij die oefening zijn vastgelegd; de registratie bewaart welke oefening werkelijk is uitgevoerd en het voorschrift blijft ongewijzigd (D-138).
+- De oefeningtabellen zijn gemengd (D-065), maar P3 levert geen platformbasisset: elke onderneming legt eigen oefeningen aan (D-137).
 
 Acceptatiecriteria:
 
@@ -609,7 +609,7 @@ De verplichte acceptatietests uit het productfundament (hoofdstuk 7.1) sluiten a
 | 3 | Welke modules zijn uitschakelbaar en welke afhankelijkheden bestaan er | Identity, Tenants, Access Control en Files zijn waarschijnlijk altijd actief; vast te leggen in [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) of [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md). |
 | 4 | Klantstatusset | Welke statussen bestaan er voor `client_status_history`? |
 | 5 | Mogen klanten zelf metingen en foto's invoeren, en welke | Trainer kiest per klant; welke typen is niet vastgelegd. |
-| 6 | Kiest de klant zelf een alternatieve oefening? | `exercise_alternatives` is in het model; wie ze kiest is niet vastgelegd. |
+| 6 | Kiest de klant zelf een alternatieve oefening? | Besloten in D-138: ja, alleen uit de vastgelegde alternatieven. |
 | 7 | Planlimieten van abonnementen | Welke limieten bestaan (klanten, opslag, modules)? |
 | 8 | Startsjabloon voor de intake | Inhoud van de intake van Coaching by Gerr moet worden aangeleverd. |
 | 9 | Welke meldingen zijn niet uitschakelbaar | Voor [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) en de communicatiemodule. |
@@ -622,7 +622,7 @@ Gebouwd in de API (module `crm`): CL-01 tot en met CL-06 en CL-08, IN-01 tot en 
 
 ## 10. Zoals gebouwd (P2.3): pakketten en planning
 
-Gebouwd in de API: CL-09 tot en met CL-12 (module `crm`) en PL-01 tot en met PL-04 (module `scheduling`). Pakketten: definiëren, wijzigen, archiveren, koppelen aan een klant met een momentopname van naam, omschrijving, prijs (centen plus valuta) en looptijd; een einddatum volgt uit de looptijd als de trainer er geen opgeeft; een koppeling sluit eenmalig af (ended of cancelled). De klant ziet de eigen koppelingen alleen-lezen. Afspraken: aanmaken, wijzigen, annuleren en afronden (alleen na het begintijdstip) door de trainer, met filters op periode, klant, trainer en status, gepagineerd op begintijd; de klant ziet de eigen afspraken zonder interne notitie en zonder trainer-id. Eén trainer of klant kan niet twee afspraken tegelijk hebben (409 `appointment_overlap`, D-135, voorstel). Nog niet: herinneringen (`appointment_reminders`, P8), facturatie op basis van een pakket (P7, D-125 blijft open), de Trainer Web UI (P2.4), export- en wisjobs (P2.5). PL-05 volgt in P8.
+Gebouwd in de API: CL-09 tot en met CL-12 (module `crm`) en PL-01 tot en met PL-04 (module `scheduling`). Pakketten: definiëren, wijzigen, archiveren, koppelen aan een klant met een momentopname van naam, omschrijving, prijs (centen plus valuta) en looptijd; een einddatum volgt uit de looptijd als de trainer er geen opgeeft; een koppeling sluit eenmalig af (ended of cancelled). De klant ziet de eigen koppelingen alleen-lezen. Afspraken: aanmaken, wijzigen, annuleren en afronden (alleen na het begintijdstip) door de trainer, met filters op periode, klant, trainer en status, gepagineerd op begintijd; de klant ziet de eigen afspraken zonder interne notitie en zonder trainer-id. Eén klant kan niet twee afspraken tegelijk hebben (409 `appointment_overlap`, D-135). Een trainer mag wel overlappen; gebouwd is nog de strengere regel (ook de trainer niet), die met een nieuwe migratie wordt verruimd. Nog niet: herinneringen (`appointment_reminders`, P8), facturatie op basis van een pakket (P7, D-125 blijft open), de Trainer Web UI (P2.4), export- en wisjobs (P2.5). PL-05 volgt in P8.
 
 ## 11. Zoals gebouwd (P2.4): Trainer Web
 
