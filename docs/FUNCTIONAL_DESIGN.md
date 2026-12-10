@@ -300,6 +300,15 @@ Acceptatiecriteria:
 | TR-06 | Een registratie die offline is gemaakt blijft na synchronisatie behouden en wordt niet overschreven door serverdata. |
 | TR-07 | De klant kan alleen eigen trainingen registreren en inzien; de trainer kan alle trainingen van eigen klanten inzien. |
 | TR-08 | Het afwijken van het voorschrift bij registratie verandert het schema niet. |
+| TR-09 | Een trainer kan een oefening aanmaken, wijzigen, archiveren en terugzetten, met naam, instructies, spiergroepen (primair of secundair) en materiaal (P3.1; zie §12). Een oefening wordt nooit verwijderd. |
+| TR-10 | De oefeningenlijst is te doorzoeken op naam en te filteren op spiergroep en materiaal, en is gepagineerd; gearchiveerde oefeningen staan er standaard niet in. |
+| TR-11 | Twee actieve oefeningen van dezelfde onderneming hebben niet dezelfde naam (hoofdletterongevoelig); een andere onderneming mag dezelfde naam gebruiken. |
+| TR-12 | Een trainer kan per oefening alternatieven vastleggen (hoogstens 10, in volgorde). Een alternatief is een andere, actieve oefening van dezelfde onderneming; een oefening kan niet haar eigen alternatief zijn en een alternatief van een andere onderneming is niet mogelijk. |
+| TR-13 | Een trainer kan afbeeldingen en korte video's bij een oefening plaatsen (hoogstens 10). Een bestand is pas zichtbaar na de virusscan; een afgekeurd bestand wordt niet getoond en geeft een duidelijke reden. Media zijn alleen via een geautoriseerde aanvraag met een ondertekende URL bereikbaar. |
+| TR-14 | Een gearchiveerde oefening is alleen-lezen (ook media, spiergroepen, materiaal en alternatieven), komt niet in standaardlijsten en wordt niet meer aangeboden als alternatief; terugzetten maakt haar weer bewerkbaar. |
+| TR-15 | Een trainer van onderneming A kan geen oefening, mediabestand of alternatief van onderneming B zien of wijzigen, ook niet met een gemanipuleerde identifier (404); zonder tenantcontext levert de database geen rijen (zie XM-01). |
+| TR-16 | Zonder recht `training.exercises.read` of `.write`, met de module `training` uitgeschakeld, of als klantaccount is de oefeningendatabase niet bereikbaar (403). |
+| TR-17 | Een oefening met een platformrij (`tenant_id` leeg) is voor een onderneming alleen-lezen; P3 levert geen platformrijen (D-137), maar de database bewijst het gedrag in een test. |
 
 ### 4.4 Voeding
 
@@ -639,3 +648,30 @@ Gebouwd in `apps/web` (Next.js, Nederlands, responsief tot tablet, toetsenbordbe
 Niet geautomatiseerd getest: visuele controle van de responsiviteit en een screenreader-doorloop.
 
 **Zoals gebouwd (P2.5): Privacy.** Een eigenaar kan in het klantdossier (tab Privacy) een export aanvragen (ZIP met alle gegevens en documenten, 7 dagen downloadbaar) en, bij een gearchiveerd dossier, na het typen van de volledige naam een verwijdering plannen die na 7 dagen wordt uitgevoerd en tot dan kan worden geannuleerd (D-136).
+
+## 12. Ontwerp (P3.1): oefeningendatabase
+
+Status: ontwerp, nog niet gebouwd. Criteria TR-09 tot en met TR-17 in §4.3. Datamodel: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19; API: [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) (Ontwerp P3.1); rechten: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §19.
+
+**Omvang.** Alleen de trainer (of eigenaar) beheert de bibliotheek van de eigen onderneming; er is geen platformbasisset en geen beheer daarvan in de Control Plane (D-137), dus een nieuwe onderneming begint met een lege bibliotheek. De klant heeft in P3.1 geen toegang; in P3.3 ziet de klant een oefening als onderdeel van het eigen toegewezen schema en kiest alleen uit de vastgelegde alternatieven (D-138). De oefeningtabellen zijn wel gemengd gebouwd, zodat een basisset later zonder schemawijziging kan worden toegevoegd.
+
+**Gedrag.**
+- *Oefening:* naam (uniek onder de actieve oefeningen van de onderneming, D-142), instructies (platte tekst), spiergroepen met rol primair of secundair en materiaal uit vaste lijsten (D-139), media en alternatieven. Een oefening zonder materiaal vraagt geen apparatuur.
+- *Alternatieven:* "oefening A kan worden vervangen door B" is gericht (D-141); de trainer kan er een korte opmerking bij zetten en de volgorde bepalen. De klant krijgt later alleen deze directe alternatieven te zien.
+- *Archiveren:* verbergt de oefening voor nieuwe schema's en als alternatief; bestaande schemaversies en registraties blijven ernaar verwijzen en tonen de naam zoals die toen was. Terugzetten kan.
+- *Media:* uploaden, scanstatus zien, bijschrift en volgorde wijzigen, verwijderen. Een niet-beschikbaar bestand wordt niet getoond.
+
+**Trainer Web (onderdeel van P3-oplevering).** Scherm "Oefeningen": zoekveld, filters op spiergroep en materiaal, optioneel tonen van gearchiveerde oefeningen, lijst met paginering; scherm "Oefening" met bewerken van de velden, media-uploader met voortgang en scanstatus, en het beheren van alternatieven (zoeken in de eigen bibliotheek, volgorde). De webapp bevat geen businesslogica: validatie, uniekheid en grenzen leven in de API en de database (ontwikkelregel 5).
+
+**Acceptatietests P3.1 (koppeling met §4.3).**
+
+| Test | Criterium |
+|---|---|
+| Unit (domein) | Normalisatie van de naam; classificatiecodes; grenzen van media (TR-09, TR-11, TR-13) |
+| Databasetest (`exercises.test.ts`) | RLS en grants op alle vijf tabellen, gemengd gedrag met een met de eigenaarsrol aangemaakte platformrij, tenantgelijkheid van kindrijen, geen zelfverwijzing, grens van 10, archiveren, unieke naam, migratie up/down/up (TR-11, TR-12, TR-14, TR-15, TR-17) |
+| Integratie (API) | CRUD, filters en paginering, idempotentie van aanmaken, alle foutcodes uit het API-ontwerp, 403 zonder recht, bij uitgeschakelde module en voor een klantaccount, 404 voor een object van een andere onderneming, `GET /classification` (TR-09, TR-10, TR-12, TR-15, TR-16) |
+| Integratie (media) | Uploadketen met ClamAV-testbestand (EICAR) wordt `rejected`, een geldig bestand `available`, een verkeerd type of te grote omvang wordt geweigerd, download-URL alleen met recht en alleen voor `available`, geen toegang via de algemene Files-endpoints (TR-13) |
+| Grensprobe | `platform-boundary.int.test.ts`: geen platformcontroller hangt van Training af (D-061, D-137) |
+| End-to-end (Trainer Web) | Oefening aanmaken, filteren, alternatief koppelen, media uploaden, archiveren en terugzetten; toetsenbord en schermlezer (DESIGN_SYSTEM.md) |
+
+De volledige tenantisolatieset (XM-01 tot en met XM-04) wordt uitgebreid met de oefeningtabellen.

@@ -110,7 +110,7 @@ Als de instelling ontbreekt of leeg is, levert de vergelijking `NULL` op en geef
 | **Platform** | geen | Geen RLS. Ondernemingen lezen via de applicatierol; schrijven alleen via platformbeheer of importtaken. | `permissions`, `subscription_plans`, `food_items` |
 | **Gemengd** | optioneel | Lezen: `tenant_id IS NULL OR tenant_id = <huidige>`. Schrijven: alleen eigen rijen. | `exercises`, `recipes`, `measurement_types` |
 
-Gemengde tabellen (D-065) zijn bibliotheken: het platform levert een basisset, een onderneming voegt eigen rijen toe. Een onderneming past een platformrij niet aan maar maakt een eigen kopie. Een gemengde tabel bevat nooit persoonsgegevens.
+Gemengde tabellen (D-065) zijn bibliotheken: het platform levert een basisset, een onderneming voegt eigen rijen toe. Een onderneming past een platformrij niet aan maar maakt een eigen kopie. Een gemengde tabel bevat nooit persoonsgegevens. Voor de applicatierol hebben gemengde tabellen aparte policies per werkwoord in plaats van `tenant_isolation`, en kindtabellen van een gemengde tabel bewaken de tenantgelijkheid met een trigger (een samengestelde FK controleert niets bij een lege `tenant_id`); uitgewerkt voor de oefeningen in §19.
 
 ### 3.5 Bewaking
 
@@ -161,6 +161,8 @@ Alle tabellen zijn tenanttabellen.
 Training, voeding, voortgang, communicatie en facturatie verwijzen altijd naar `clients (tenant_id, id)`, niet naar `users`.
 
 ## 6. Training
+
+De tabellen `exercises`, `exercise_media`, `exercise_muscle_groups`, `exercise_equipment` en `exercise_alternatives` (P3.1) zijn volledig uitgewerkt in §19; de kernvelden hieronder zijn het globale overzicht uit de bron.
 
 | Tabel | Soort | Kernvelden | Constraints en opmerkingen |
 |---|---|---|---|
@@ -380,3 +382,97 @@ Migraties `20261208080000_packages_scheduling` en `20261208080100_packages_sched
 **Functies** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, `REVOKE ... FROM PUBLIC`, alleen `livcoach_worker`): `privacy_claim_deletion_job`, `privacy_execute_deletion_job`, `privacy_fail_deletion_job`, `privacy_finalize_deletion_jobs`, `privacy_expire_exports`, `privacy_pseudonymize_client_audit` en de hulpfunctie `privacy_scrub_json`. `livcoach_app` kan geen van deze uitvoeren (getest). De trigger `audit_append_only` is vervangen: wijzigen van `target_id` en `metadata` mag alleen met de sessievlag `app.audit_pseudonymize` door de eigenaarsrol.
 
 **Rechten** (`20261208140100_privacy_permissions`): `privacy.export.request` en `privacy.deletion.request`, backfill via `create_system_roles` voor bestaande ondernemingen.
+
+## 19. Ontwerp (P3.1): oefeningendatabase
+
+Status: ontwerp, nog niet gebouwd. De keuzes D-139 tot en met D-142 zijn op 2026-12-10 vastgesteld door de opdrachtgever, net als D-065, D-137 en D-138.
+
+**Migraties (later, niet nu te schrijven; centraal en serieel, elk met `down.sql` en migratietest).** `<tijdstempel>_exercises` (de vijf tabellen, triggers, RLS, grants, uitbreiding van `file_assets_purpose_check` en de owner-moduleconstraint met `exercise_media`/`training`) en daarna apart `<tijdstempel>_exercises_permissions` (twee rechten en `create_system_roles` plus backfill, zoals `..080100` en `..140100` bij eerdere fases). Rollback van de tabellenmigratie: `down.sql` verwijdert de vijf tabellen in omgekeerde volgorde en herstelt de purposecheck, en faalt dicht zolang er `file_assets` met purpose `exercise_media` bestaan (de bestanden moeten eerst via Files zijn opgeruimd); na ingebruikname in productie geldt alleen vooruit repareren. Rollback van de rechtenmigratie verwijdert de rechten uit `role_permissions` en `permissions` en zet `create_system_roles` terug.
+
+**Eigenaar.** De module Training (module key `training`, bestaat al in `module_entitlements`) is eigenaar van alle vijf tabellen. Andere modules raken ze niet aan; verwijzen vanuit P3.2 gaat via een samengestelde sleutel op `(tenant_id, id)` en via een publieke leesinterface van Training. Media gaan via de Files-module (`FileService`, in dezelfde transactie, zoals CRM voor klantdocumenten).
+
+### 19.1 Tabellen
+
+Alle vijf zijn soort **Gemengd** (D-065, D-137): `tenant_id` is optioneel, leeg betekent platformbreed. P3 maakt uitsluitend rijen met een `tenant_id`; er is geen platformbasisset en geen beheer ervan (D-137). UUIDv7 door de applicatie, `created_at` en `updated_at` (`timestamptz`), CHECK in plaats van enums, `UNIQUE (tenant_id, id)` op elke tabel (D-063).
+
+**`exercises`**
+
+| Kolom | Type | Regels |
+|---|---|---|
+| `id` | uuid | PK |
+| `tenant_id` | uuid, nullable | FK naar `tenants`; leeg = platformrij |
+| `name` | text | 1 tot 120 tekens na `btrim` |
+| `name_normalized` | text | `lower` van de naam met `btrim` en meervoudige spaties tot één; door de trigger gezet, niet door de applicatie |
+| `instructions` | text, nullable | hoogstens 10.000 tekens; platte tekst, geen opmaak of HTML |
+| `status` | text | `active` of `archived` (standaard `active`) |
+| `archived_at` | timestamptz, nullable | gevuld precies als `status = 'archived'` (CHECK) |
+| `created_by` | uuid, nullable | trainer of eigenaar die de oefening aanmaakte; samengestelde FK `(tenant_id, created_by)` naar `users`; verplicht als `tenant_id` gevuld is (CHECK `tenant_id IS NULL OR created_by IS NOT NULL`) |
+| `created_at`, `updated_at` | timestamptz | |
+
+Constraints en indexen: `UNIQUE (tenant_id, id)`; unieke naam onder de actieve oefeningen (D-142): partiële unieke index `(tenant_id, name_normalized) WHERE status = 'active' AND tenant_id IS NOT NULL` en een tweede `(name_normalized) WHERE status = 'active' AND tenant_id IS NULL` voor platformrijen (een gewone unieke index ziet twee lege `tenant_id`'s als verschillend); lijstindex `(tenant_id, status, name_normalized, id)` voor de gepagineerde lijst. Zoeken is `name_normalized LIKE '%…%'` binnen de eigen onderneming, zonder extensie (de bibliotheek per onderneming is klein; een trigram-index komt pas als metingen dat vragen).
+
+**`exercise_muscle_groups`**: `id`, `tenant_id` (nullable), `exercise_id`, `muscle_group` (text, CHECK op het formaat `^[a-z][a-z0-9_]{0,39}$`; de toegestane waarden staan in `@livcoach/domain`, D-139), `role` (`primary` of `secondary`, standaard `primary`), tijdstempels. `UNIQUE (exercise_id, muscle_group)`; index `(tenant_id, muscle_group, exercise_id)` voor het filter.
+
+**`exercise_equipment`**: `id`, `tenant_id` (nullable), `exercise_id`, `equipment` (text, zelfde formatcheck, waarden uit `@livcoach/domain`), tijdstempels. `UNIQUE (exercise_id, equipment)`; index `(tenant_id, equipment, exercise_id)`. Geen rijen betekent: geen materiaal nodig.
+
+**`exercise_alternatives`** (D-138, D-141): `id`, `tenant_id` (nullable), `exercise_id` (de voorgeschreven oefening), `alternative_exercise_id` (het toegestane alternatief), `position` (integer 0 tot 9, volgorde voor de klantkeuze), `note` (text, nullable, hoogstens 200 tekens, bijvoorbeeld "bij schouderklachten"), `created_by`, tijdstempels. `CHECK (exercise_id <> alternative_exercise_id)` (geen zelfverwijzing); `UNIQUE (exercise_id, alternative_exercise_id)`; index `(tenant_id, alternative_exercise_id)` (omgekeerd opzoeken, bijvoorbeeld bij archiveren).
+
+**`exercise_media`** (D-140): `id`, `tenant_id`, `exercise_id`, `file_id`, `kind` (`image` of `video`), `position` (integer ≥ 0, volgorde; geen unieke index, de tiebreak is `id`), `caption` (text, nullable, hoogstens 200 tekens), `created_by`, tijdstempels. `UNIQUE (file_id)` (een bestand hoort bij één mediaregel); samengestelde FK `(tenant_id, file_id)` naar `file_assets (tenant_id, id)` met RESTRICT; index `(tenant_id, exercise_id, position, id)`.
+
+### 19.2 Verwijzingen binnen de bibliotheek
+
+De conventie "samengestelde FK `(tenant_id, x_id)`" werkt niet vanzelf voor een gemengde tabel: met `MATCH SIMPLE` wordt een samengestelde FK niet gecontroleerd zodra `tenant_id` leeg is. Daarom twee lagen:
+
+1. Elke kindtabel heeft een gewone FK `exercise_id` naar `exercises (id)` met `ON DELETE RESTRICT` (de oefening bestaat altijd) én, voor rijen met een onderneming, de samengestelde FK `(tenant_id, exercise_id)` naar `exercises (tenant_id, id)` (RESTRICT). `exercise_alternatives` heeft beide ook voor `alternative_exercise_id`.
+2. Een trigger per kindtabel (`exercise_muscle_groups_guard`, `exercise_equipment_guard`, `exercise_alternatives_guard`, `exercise_media_guard`; BEFORE INSERT OR UPDATE OR DELETE, SECURITY INVOKER) dwingt af dat `tenant_id` van de rij gelijk is aan dat van de oefening (`IS NOT DISTINCT FROM`, dus ook platform bij platform), dat de oefening `active` is (een gearchiveerde oefening is alleen-lezen, D-142; de trigger neemt `FOR UPDATE` op de oefeningrij voor media en alternatieven en `FOR SHARE` voor spiergroepen en materiaal, zodat gelijktijdig archiveren wacht), en dat `exercise_id`, `alternative_exercise_id`, `file_id` en `kind` na het aanmaken onveranderlijk zijn.
+
+Specifiek voor alternatieven (**binnen één onderneming**): zowel `exercise_id` als `alternative_exercise_id` hebben exact dezelfde `tenant_id` als de rij. Een alternatief van een andere onderneming is dus onmogelijk, en een platformalternatief voor een eigen oefening ook: de onderneming gebruikt een eigen kopie (D-065). Het alternatief is bij het aanmaken `active`; hoogstens 10 alternatieven per oefening (de `FOR UPDATE` op de oefeningrij maakt de telling gelijktijdigheidsveilig). Alleen directe alternatieven tellen, geen transitieve (D-141). Een alternatief dat later wordt gearchiveerd blijft als rij staan (de relatie is configuratie, geen historie); het wordt niet meer aangeboden voor nieuwe registraties.
+
+Specifiek voor media (`exercise_media_guard`, naar het voorbeeld van `client_documents_guard`): het bestand hoort bij dezelfde onderneming, heeft purpose `exercise_media`, `owner_module` `training`, `owner_ref` = de oefening, en `kind` past bij het type (`image/*` bij `image`, `video/mp4` bij `video`); hoogstens 10 media per oefening. Omdat `file_assets` alleen tenantbestanden kent, kan er in P3.1 geen media bij een platformrij bestaan (de trigger weigert een bestand zonder passende onderneming); platformmedia vragen later een Files-uitbreiding.
+
+`exercises_guard` (BEFORE INSERT OR UPDATE OR DELETE): zet `name_normalized`; `tenant_id`, `created_by` en `created_at` zijn onveranderlijk; `archived_at` volgt de status; DELETE alleen voor de eigenaarsrol (geen enkel API-pad, regel 7).
+
+### 19.3 Historie
+
+Geen fysieke verwijdering van oefeningen: `livcoach_app` heeft geen `DELETE`-grant en er is geen delete-policy op `exercises`; archiveren via `status` en `archived_at`. Vanaf P3.2 verwijzen `workout_exercises` en vanaf P3.3 `workout_set_logs` met een samengestelde FK `(tenant_id, exercise_id)` naar `exercises (tenant_id, id)` met RESTRICT, zodat een oefening met historie nooit kan verdwijnen. Een schema- of loggegeven kan dus alleen naar een oefening van de eigen onderneming verwijzen; een platformoefening (later) moet eerst als eigen kopie worden overgenomen (D-065), zodat de historie niet afhangt van een rij die de onderneming niet beheert. Naamwijzigingen zijn toegestaan; de historie bewaart een naamsnapshot (`workout_set_logs.exercise_name` volgens §6; P3.2 legt hetzelfde vast in de schemaregels). De gegevens in de kindtabellen (spiergroepen, materiaal, alternatieven, media) zijn configuratie van de oefening, geen trainings- of voedingshistorie: `livcoach_app` mag ze vervangen (DELETE en INSERT); een verwijderd mediabestand gaat via Files (`files.file.deleted`, in dezelfde transactie).
+
+### 19.4 RLS en grants
+
+Alle vijf: `ENABLE` en `FORCE ROW LEVEL SECURITY`, in dezelfde migratie als de tabel (regel 4). Omdat de tabellen gemengd zijn, is `tenant_isolation` (één policy voor alle werkwoorden) hier niet genoeg; er zijn aparte policies per werkwoord, naar het patroon van `audit_logs` en `outbox_events`, alleen `TO livcoach_app`, met `ctx = nullif(current_setting('app.tenant_id', true), '')::uuid`:
+
+| Policy | Werkwoord | Regel |
+|---|---|---|
+| `tenant_select` | SELECT | `ctx IS NOT NULL AND (tenant_id IS NULL OR tenant_id = ctx)` (platformrijen zijn leesbaar voor elke onderneming, maar nooit zonder tenantcontext; faalt dicht) |
+| `tenant_insert` | INSERT | `WITH CHECK (tenant_id = ctx)` (een platformrij is niet aan te maken) |
+| `tenant_update` | UPDATE | `USING (tenant_id = ctx) WITH CHECK (tenant_id = ctx)` (een platformrij is niet te wijzigen, ook niet via archiveren) |
+| `tenant_delete` | DELETE | `USING (tenant_id = ctx)`; **niet** op `exercises` |
+
+**Grants (expliciet per tabel per rol in de migratie; geen `DEFAULT PRIVILEGES`).**
+
+| Tabel | `livcoach_app` | `livcoach_platform` | `livcoach_worker` | `livcoach_readonly` |
+|---|---|---|---|---|
+| `exercises` | `SELECT, INSERT`; `UPDATE (name, name_normalized, instructions, status, archived_at, updated_at)`; geen `DELETE` | geen | geen | geen |
+| `exercise_muscle_groups` | `SELECT, INSERT, DELETE`; `UPDATE (role, updated_at)` | geen | geen | geen |
+| `exercise_equipment` | `SELECT, INSERT, DELETE` | geen | geen | geen |
+| `exercise_alternatives` | `SELECT, INSERT, DELETE`; `UPDATE (position, note, updated_at)` | geen | geen | geen |
+| `exercise_media` | `SELECT, INSERT, DELETE`; `UPDATE (caption, position, updated_at)` | geen | geen | geen |
+
+Waarom de platformrol niets krijgt: P3 heeft geen platformbibliotheek en geen beheer (D-137), dus er valt niets te beheren; geen grant is de veiligste staat (D-061). Voor een latere basisset is **geen schemawijziging** nodig (D-137): een volgende migratie voegt dan voor `livcoach_platform` toe: `SELECT, INSERT, UPDATE` op de vier tekstuele tabellen met een aparte policy `platform_manage` die uitsluitend rijen met `tenant_id IS NULL` toelaat (USING en WITH CHECK), geen grants op `exercise_media` zolang Files geen platformbestanden kent, en een eigen databasetest. De bibliotheek is geen dossiergegeven, dus de grens van D-016 wordt niet geraakt. `livcoach_worker` raakt de oefeningtabellen nooit aan: het opruimen van een mediabestand gaat via `files.file.deleted` op `file_assets`. `livcoach_readonly` heeft geen rechten, net als op alle bedrijfstabellen (D-111).
+
+**Tests (`database/tests/db/exercises.test.ts`, als `livcoach_app` tegen een echte PostgreSQL).**
+
+1. Onderneming A ziet geen rij van B in alle vijf de tabellen; zonder tenantcontext nul rijen.
+2. INSERT met `tenant_id` van B of met een lege `tenant_id` wordt geweigerd.
+3. Een met de eigenaarsrol aangemaakte platformrij is voor A leesbaar maar niet te wijzigen, te archiveren of te verwijderen; kindrijen bij een platformrij zijn door `livcoach_app` niet aan te maken (bewijst D-065 zonder platformrijen te leveren).
+4. Een kindrij met een andere `tenant_id` dan de oefening, een alternatief van een andere onderneming, een zelfverwijzing, een elfde alternatief en een elfde mediabestand worden geweigerd.
+5. Gelijktijdig alternatieven toevoegen kan de grens van 10 niet omzeilen.
+6. Een gearchiveerde oefening weigert wijzigingen aan kindrijen; terugzetten werkt.
+7. De actieve naam is uniek per onderneming, hoofdletterongevoelig, en niet over ondernemingen heen; een gearchiveerde naam komt vrij.
+8. Geen `DELETE` voor `livcoach_app` op `exercises`; `livcoach_platform`, `livcoach_worker` en `livcoach_readonly` hebben geen enkele grant op de vijf tabellen.
+9. Een mediabestand met een ander purpose, een andere oefening of een ander `kind` wordt geweigerd.
+10. `catalog.test.ts` blijft groen (RLS, FORCE, policy en `UNIQUE (tenant_id, id)` op alle vijf).
+11. Migratietest: up, down en opnieuw up.
+
+### 19.5 Media via Files
+
+Nieuw bestandsdoel `exercise_media` in `FILE_PURPOSES` en `FILE_PURPOSE_POLICIES` van `@livcoach/domain` (eigenaarmodule `training`, `owner_ref` = oefening): afbeeldingen `image/png`, `image/jpeg`, `image/webp` tot 10 MiB; video `video/mp4` tot 100 MiB (D-140). Verder dezelfde keten als bij klantdocumenten (SECURITY_PRIVACY.md §4): registratie in `pending_upload`, ondertekende upload, de worker bepaalt het type uit de eerste bytes (voor MP4 de `ftyp`-box; dat is een uitbreiding van de detectie), scant met ClamAV, en pas na `clean` is het bestand `available`. Het bestand is **niet** bereikbaar via de algemene Files-endpoints (die zijn beperkt tot purpose `document`) en heeft geen `file_access_grants`; ophalen loopt via de Training-route `POST /training/exercises/:exerciseId/media/:mediaId/download-url` met recht `training.exercises.read`, een ondertekende URL van minuten en een auditregel. Een klant krijgt in P3.1 geen toegang; in P3.3 volgt een klantroute die alleen media van oefeningen in het eigen toegewezen schema levert. De oefeningbibliotheek van een onderneming bevat geen klantgegevens; mediabestanden mogen dus geen klantopnamen zijn (zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §15).

@@ -348,3 +348,21 @@ Het verversingstoken roteert en hergebruik trekt de sessie in (§12.2). De clien
 ## 18. Zoals gebouwd (P2.5): privacyrechten
 
 Twee nieuwe rechten (38 in totaal), beide standaard alleen voor `owner`: `privacy.export.request` (export aanvragen, lezen en downloaden) en `privacy.deletion.request` (verwijdering plannen, lezen en annuleren). Geen module-entitlement: Privacy is een basisonderdeel (`@NoModule`, D-124). Klanten hebben geen privacyrechten. Een andere onderneming krijgt 404, een ontbrekend recht 403. Migratie `20261208140100_privacy_permissions` met backfill voor bestaande ondernemingen.
+
+## 19. Ontwerp (P3.1): rechten voor de oefeningendatabase
+
+Status: ontwerp, nog niet gebouwd.
+
+**Rechten (twee, migratie `<tijdstempel>_exercises_permissions`, na de tabellenmigratie; module `training`).** `training.exercises.read` (oefeningen, hun spiergroepen, materiaal, alternatieven en media bekijken, de classificatielijsten ophalen en een ondertekende URL voor media vragen) en `training.exercises.write` (aanmaken, wijzigen, archiveren en terugzetten, en het beheren van spiergroepen, materiaal, alternatieven en media; impliceert niet automatisch `read`, de routes controleren per actie het juiste recht en een schrijfrol krijgt in de standaardtoewijzing altijd beide).
+
+| Systeemrol | Standaard |
+|---|---|
+| `owner` | beide (40 rechten in totaal) |
+| `trainer` | beide: de oefeningbibliotheek is werkmateriaal van de trainer, net als klantbeheer |
+| `client` | geen; er is in P3.1 geen klantroute naar de bibliotheek |
+
+`create_system_roles` wordt aangepast en een backfill kent de rechten toe aan bestaande ondernemingen (zelfde patroon als `..080100` en `..140100`); de rechtenmigratie is aparte, serieel gemaakte migratie na de tabellen. De codes volgen het patroon `<module>.<resource>.<actie>`; er is bewust geen apart `training.exercises.archive`: archiveren is bewerken. De rechten `training.self.*` voor de klant (eigen schema en registraties) komen met P3.3 in een eigen migratie; een recht waarmee een klant de bibliotheek leest of wijzigt bestaat niet (de klant ziet een oefening alleen als onderdeel van het eigen toegewezen schema, D-008, D-138).
+
+**Routes.** Alle routes onder `training/` hebben `@RequiresModule('training')` plus een van de twee rechten (zie [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md), P3.1). Is de module voor de onderneming uitgeschakeld, dan 403 `module_disabled`; een ontbrekend recht 403; een oefening van een andere onderneming 404 (objectbeleid: de onderneming komt uit de sessie, nooit uit invoer; een `tenantId` in een body wordt geweigerd). Een klantaccount heeft geen van beide rechten en krijgt dus 403 op elke route. Platformbeheerders hebben geen toegang: de Control Plane heeft geen route naar de bibliotheek (D-137) en `livcoach_platform` geen grants.
+
+**Auditlog.** Mutaties schrijven `training.exercise.created|updated|archived|restored`, `training.exercise_media.added|removed|downloaded` en `training.exercise_alternatives.replaced` (alleen identifiers, geen vrije tekst; geen persoonsgegevens van klanten, want die bevat de bibliotheek niet).

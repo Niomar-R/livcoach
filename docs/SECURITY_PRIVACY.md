@@ -199,3 +199,21 @@ Verder:
 - **Lijst van uitgevoerde verwijderingen (§8).** `data_erasure_ledger`: job, onderneming, tijdstip, aantallen en `client_ref` = sha256 van `onderneming:klant`; geen persoonsgegevens. Bedoeld om na een backuprestore opnieuw toe te passen; die herhaalprocedure zelf is nog niet gebouwd.
 - **Rollen.** `livcoach_app`: alleen aanvragen, lezen en annuleren; geen uitvoerrechten. Alleen `livcoach_worker` mag de claim-, uitvoer-, fail-, finalize- en expire-functies uitvoeren; `livcoach_platform` heeft geen enkele grant op de privacytabellen.
 - **Nog niet.** Facturen en voedings- of trainingsdata zijn er nog niet (latere fases moeten hun poort en wisfunctie aansluiten); herstelprocedure uit het ledger; bewaartermijnen voor het ledger en de auditlog (D-112); export voor de klant zelf (zelfbediening) en export voor een stoppende onderneming.
+
+## 15. Ontwerp (P3.1): oefeningendatabase
+
+Status: ontwerp, nog niet gebouwd.
+
+**Persoonsgegevens van klanten: geen.** De tabellen `exercises`, `exercise_media`, `exercise_muscle_groups`, `exercise_equipment` en `exercise_alternatives` bevatten uitsluitend bibliotheekinhoud van de onderneming (naam, instructies, classificatie, media) en verwijzen nergens naar `clients` of een klantaccount. Een gemengde tabel bevat per regel nooit persoonsgegevens (D-065, [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.4). Daarom:
+
+- **Export (D-124, D-136):** P3.1 voegt geen onderdeel toe aan de `ClientDataPort`s; een klantexport bevat de bibliotheek niet. Een oefening die in een schema van de klant voorkomt, hoort bij de export van P3.2 en P3.3 (het schema en de registraties, met de naamsnapshot), niet bij P3.1.
+- **Wissen:** er is niets te wissen per klant. `crm_erase_client` en `scheduling_erase_client` hoeven niet te veranderen, en de volgorde van de wisfuncties blijft gelijk. Een klantverwijdering wist dus nooit een oefening (de oefening is van de onderneming); de registraties die ernaar verwijzen (P3.3) vallen wel onder het wissen, met een samengestelde FK die van de registratie naar de oefening wijst, nooit andersom.
+- **Trainersgegevens:** `created_by` verwijst naar een `users`-rij van het personeel. Dat is een interne verwijzing (geen e-mail of naam in de bibliotheek) en valt onder het bestaande accountbeleid: accounts worden geblokkeerd of gearchiveerd, niet fysiek verwijderd (zie [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md)).
+
+**Restrisico's en maatregelen.**
+
+- *Vrije tekst.* `instructions`, `caption` en `note` zijn vrije tekst van de trainer. De opdracht in de interface en de documentatie is: geen namen of gezondheidsgegevens van klanten in de bibliotheek ("bij de knieklachten van meneer X" hoort in `crm.notes`). Dit is een gebruikersinstructie, geen technische afdwinging; de velden zijn daarom niet voorzien van auditlogging van de inhoud (het auditlog bevat identifiers, geen tekst).
+- *Media.* Beeld en video kunnen een persoon tonen (de trainer of een model). Media zijn bedoeld als demonstratie en worden alleen via een ondertekende URL na autorisatie geleverd (geen publieke bucket, D-030, D-133). De inhoud van een upload kan niet automatisch worden beoordeeld; de trainer is verantwoordelijk voor toestemming van wie in beeld is. Klantopnamen in de bibliotheek zijn niet toegestaan; wie een klant wil filmen, gebruikt het klantdossier (documenten).
+- *Bestandstoegang.* Doel `exercise_media`: dezelfde keten als elk bestand (§4): ondertekende upload, typecontrole op magic bytes, ClamAV (D-132), `available` pas na `clean`, grootte begrensd (D-140), geen publieke URL, niet bereikbaar via de algemene Files-endpoints, ophalen alleen via Training met `training.exercises.read` en een auditregel. Bij het verwijderen van een mediaregel wordt het bestand als verwijderd gemarkeerd en door de purge-worker uit de opslag gehaald.
+- *Bewaren.* Oefeningen worden gearchiveerd, niet verwijderd (ontwikkelregel 7); media van een gearchiveerde oefening blijven bewaard zolang de oefening bestaat. D-112 (bewaartermijnen) geldt hiervoor niet: er zijn geen persoonsgegevens.
+- *Onderneming beëindigen.* Bij het sluiten van een onderneming gelden de regels van [DECISIONS.md](DECISIONS.md) D-112; de bibliotheek is bedrijfsgegeven van de onderneming zelf.

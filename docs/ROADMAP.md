@@ -170,6 +170,9 @@ De volledige set is bindend vanaf het moment dat de betreffende resource bestaat
 
 - [ ] Tabellen uit 4.3: `exercises`, `exercise_media`, `exercise_muscle_groups`, `exercise_equipment`, `exercise_alternatives`, `workout_templates`, `workout_plans`, `workout_plan_versions`, `workout_days`, `workout_exercises`, `workout_sets`, `assigned_workout_plans`, `workout_sessions`, `workout_set_logs`.
 - [ ] Oefeningendatabase met media (via Files).
+  - *P3.1 (ontwerp klaar, [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19):* vijf gemengde tabellen met eigen oefeningen per onderneming (D-065, D-137; geen platformbasisset), migraties `<tijdstempel>_exercises` en `<tijdstempel>_exercises_permissions`, rechten `training.exercises.read|write`, endpoints onder `/api/v1/training`, media via Files met doel `exercise_media`, Trainer Web "Oefeningen". Bevestiging nodig vóór de bouw: D-139 tot en met D-142.
+  - *Acceptatie P3.1:* TR-09 tot en met TR-17 ([FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md) §4.3 en §12); databasetest `exercises.test.ts`; tenantisolatieset (XM-01 tot en met XM-04) uitgebreid met de vijf tabellen; migratietest up/down/up.
+  - *Privacy P3.1:* geen persoonsgegevens van klanten; geen aanpassing van export of wissen (D-124, [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §15).
 - [ ] Schema's opbouwen met dagen, oefeningen en sets; templates; versiebeheer van schema's.
 - [ ] Toewijzing aan klanten en toewijzingen zonder terugwerkende kracht op historie.
 - [ ] Trainingsregistratie: sessies en werkelijk uitgevoerde sets, los van het schema.

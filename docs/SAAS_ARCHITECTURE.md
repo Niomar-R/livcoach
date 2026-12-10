@@ -422,3 +422,62 @@ Paragrafen 4.8 (entitlement-controle per endpoint) en 4.9 (Idempotency-Key) zijn
 ## Zoals gebouwd (P2.5): Privacy
 
 Module `privacy` (`apps/api/src/modules/privacy`): `ExportService` en `ExportRunner` (bouwt de ZIP in het API-proces via de `ClientDataPort`s; claim met compare-and-set), `DeletionService`, eigen ZIP-schrijver en samenvatting-HTML. Bestandsopslag via `FileService` (`putGeneratedObject`, `discardObject`). Verwijderen, afronden en laten verlopen gebeurt in `services/workers` (`runPrivacyTick`) via `WorkerDatabase` (`runNextDeletionJob`, `finalizeDeletionJobs`, `expireExportJobs`). Endpoints onder `/api/v1/privacy/` (exports, deletions, download-url, cancel; POST met Idempotency-Key). Trainer Web: rewrite voor `/api/v1/privacy/*` en tab Privacy in het klantdossier. Tijden zijn instelbaar met `PRIVACY_EXPORT_TTL_SECONDS`, `PRIVACY_DELETION_DELAY_SECONDS` en `PRIVACY_POLL_MS`.
+
+## Ontwerp (P3.1): Training, oefeningendatabase
+
+Status: ontwerp, nog niet gebouwd. Tabellen en regels: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19; rechten: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §19; criteria: [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md) TR-09 e.v.
+
+**Module en grenzen.** Module `training` (`apps/api/src/modules/training`, module key `training`); in P3.1 eigenaar van de vijf oefeningtabellen. Hangt af van Files (`FileService`, alleen via de publieke interface) en Identity (`IdentityService.isActiveStaff` voor `created_by`); raakt `file_assets` niet rechtstreeks aan. De resourcegroep `exercises` uit §4.1 krijgt, net als `crm/` en `scheduling/`, het modulevoorvoegsel: `/api/v1/training/exercises` (zo is elke route aan precies één module gebonden). Alle routes: `@RequiresModule('training')` en een recht uit `training.exercises.read|write`; de onderneming komt uit de sessie. Alleen personeelssessies (trainer, eigenaar); geen klant- en geen platformroute in P3.1.
+
+**Conventies.** Cursorpaginering (§4.5): `limit` (standaard 25, maximaal 100), `cursor` (base64url van `(name_normalized, id)`; een ongeldige cursor is 400 `invalid_cursor`), antwoord `{ items, nextCursor }`, `includeTotal=true` voegt `total` toe. Veldnamen in camelCase, identifiers UUID, tijden ISO 8601 UTC. Foutvorm volgens §4.4 (`code`, `title`, `detail`, per veld `errors`). Een onbekende oefening, of een oefening van een andere onderneming, is 404 `not_found`.
+
+**Idempotentie.** `POST /training/exercises` en `POST .../media` accepteren een optionele `Idempotency-Key` (UUID; §4.9 en [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13.4: zelfde sleutel en inhoud geeft het eerste antwoord zonder tweede effect, zelfde sleutel met andere inhoud 409, bewaartermijn 24 uur). De overige schrijfacties zijn van nature herhaalbaar: `PATCH` en `PUT` met dezelfde inhoud geven hetzelfde resultaat, `archive` en `restore` op een oefening die al in die toestand is geven 200 zonder wijziging en zonder tweede auditregel, `DELETE` van een niet meer bestaande mediaregel is 404.
+
+**Representaties.**
+
+- *Oefening (lijst en detail)*: `id`, `name`, `instructions` (of `null`), `status` (`active`, `archived`), `archivedAt`, `scope` (`tenant`; `platform` is voorbehouden aan een latere basisset, D-137, en in P3 nooit aanwezig), `muscleGroups` (`[{ muscleGroup, role }]`, `role` `primary` of `secondary`), `equipment` (`[code]`), `mediaCount`, `alternativesCount`, `createdAt`, `updatedAt`. Het detail voegt `media` en `alternatives` toe.
+- *Media*: `id`, `kind` (`image`, `video`), `caption`, `position`, `contentType`, `sizeBytes`, `status` (de status van het bestand: `pending_upload`, `scanning`, `available`, `rejected`) en bij `rejected` `rejectionReason` (de scanuitkomst, nooit de virusnaam).
+- *Alternatief*: `id`, `alternativeExerciseId`, `name`, `status` (van het alternatief), `position`, `note`.
+
+**Endpoints** (`/api/v1/training`).
+
+| Methode en pad | Recht | Doel |
+|---|---|---|
+| `GET /classification` | read | De toegestane codes voor `muscleGroup` en `equipment`, de mediagrenzen (typen, maximale grootte, maximum per oefening) en het maximum aantal alternatieven. De native apps hebben hiervoor geen TypeScript-pakket (D-080). |
+| `GET /exercises` | read | Lijst. Query: `q` (zoektekst, ten hoogste 100 tekens, op genormaliseerde naam), `muscleGroup` en `equipment` (kommagescheiden, één of meer codes; binnen één parameter geldt "een van", tussen parameters "en"), `status` (`active` standaard, `archived`, `all`), `limit`, `cursor`, `includeTotal`. Vaste sortering: naam oplopend. |
+| `POST /exercises` | write | Aanmaken. Body: `name` (verplicht, 1 tot 120), `instructions` (hoogstens 10.000), `muscleGroups` (hoogstens 12, per spiergroep één rol, standaard `primary`), `equipment` (hoogstens 12). 201 met de oefening. `Idempotency-Key` optioneel. |
+| `GET /exercises/:exerciseId` | read | Detail met media en alternatieven. Ook gearchiveerde oefeningen zijn leesbaar. |
+| `PATCH /exercises/:exerciseId` | write | Wijzigt `name`, `instructions` (`null` wist), `muscleGroups` en `equipment` (aanwezig betekent: vervang de hele set). Een lege body is 422. |
+| `POST /exercises/:exerciseId/archive` | write | Archiveert (regel 7: nooit verwijderen). Bestaande schemaversies en registraties blijven ernaar verwijzen. |
+| `POST /exercises/:exerciseId/restore` | write | Zet terug naar `active`; 409 `exercise_name_taken` als de naam intussen bezet is. |
+| `GET /exercises/:exerciseId/alternatives` | read | De vastgelegde alternatieven in volgorde (D-138, D-141). |
+| `PUT /exercises/:exerciseId/alternatives` | write | Vervangt de lijst. Body: `items` (hoogstens 10, volgorde is `position`): `[{ alternativeExerciseId, note? }]`. Elk alternatief moet een actieve oefening van dezelfde onderneming zijn, niet de oefening zelf, en komt niet dubbel voor. |
+| `POST /exercises/:exerciseId/media` | write | Registreert een mediabestand en geeft de upload-URL terug. Body: `filename`, `contentType`, `sizeBytes`, `caption?`. 201 met `{ media, upload }` (zelfde uploadvorm als `POST /files/uploads`). `Idempotency-Key` optioneel. |
+| `POST /exercises/:exerciseId/media/:mediaId/complete` | write | Meldt de upload als voltooid; de worker scant. 200 met de media. |
+| `PATCH /exercises/:exerciseId/media/:mediaId` | write | Wijzigt `caption` en `position`. |
+| `DELETE /exercises/:exerciseId/media/:mediaId` | write | Verwijdert de mediaregel en markeert het bestand als verwijderd (Files ruimt het object op). 204. |
+| `POST /exercises/:exerciseId/media/:mediaId/download-url` | read | Ondertekende URL van minuten, alleen als het bestand `available` is. Audit; de URL wordt niet gelogd. |
+
+**Fouten.**
+
+| Status | `code` | Wanneer |
+|---|---|---|
+| 400 | `invalid_cursor` | Cursor onleesbaar of niet van deze lijst. |
+| 401 / 403 | (standaard) / `forbidden`, `module_disabled` | Geen sessie; ontbrekend recht of klantaccount; module uitgeschakeld voor de onderneming. |
+| 404 | `not_found` | Oefening, mediaregel of bestand bestaat niet, of hoort bij een andere onderneming (niet te onderscheiden). |
+| 409 | `exercise_name_taken` | Een actieve oefening met dezelfde genormaliseerde naam bestaat al (aanmaken, hernoemen, terugzetten). |
+| 409 | `exercise_archived` | Wijzigen van een gearchiveerde oefening of van haar media, spiergroepen, materiaal of alternatieven; eerst terugzetten. |
+| 409 | `file_not_available` | Download-URL voor een bestand dat nog niet `available` is. |
+| 409 | `idempotency_conflict` | Zelfde `Idempotency-Key` met andere inhoud, of een gelijktijdige tweede aanvraag (met `Retry-After`). |
+| 422 | `validation_failed` | Lengte of type van een veld, lege body, dubbele spiergroep of dubbel materiaal. |
+| 422 | `invalid_classification` | Onbekende code voor `muscleGroup` of `equipment`. |
+| 422 | `invalid_alternative` | Zelfverwijzing, gearchiveerd of onbekend alternatief (ook als het bij een andere onderneming hoort: hetzelfde antwoord, geen lek), dubbele regel of meer dan 10. |
+| 422 | `file_type_not_allowed`, `file_too_large` | Mediabestand buiten de lijst voor het doel `exercise_media` (D-140). |
+| 422 | `media_limit_reached` | Meer dan 10 mediaregels bij één oefening. |
+| 429 | `rate_limited` | Algemene limiet (§4.7). |
+
+De databaseconstraints (naam, 10-grens, tenantgelijkheid) zijn het vangnet; de API vertaalt hun SQLSTATE naar bovenstaande codes, zodat gelijktijdige aanvragen niet tot een 500 leiden.
+
+**Events (outbox).** Alleen die van Files voor media (`files.file.scan_requested`, `files.file.available`, `files.file.rejected`, `files.file.deleted`); Training schrijft in P3.1 zelf geen domeinevents.
+
+**OpenAPI.** Alle routes en DTO's staan in de specificatie met voorbeelden; de native apps gebruiken die in P3.3 voor de klantroutes.
