@@ -368,3 +368,21 @@ Status: gebouwd in P3.1.
 **Controle op actief personeel.** `IdentityService.isActiveStaff` loopt alleen bij het aanmaken (de FK `created_by` verwijst naar een gebruiker van de onderneming). Bij wijzigen, archiveren, terugzetten, alternatieven en media is een aparte controle niet nodig: elke route vraagt `training.exercises.write` en dat recht komt uit een rol van een actieve gebruiker; een klantaccount kan het nooit krijgen (de rol `client` heeft het niet en de rechtentoewijzing aan klanten wordt niet aangeboden), een gedeactiveerde gebruiker heeft geen geldige sessie.
 
 **Auditlog.** Mutaties schrijven `training.exercise.created|updated|archived|restored`, `training.exercise_media.added|removed|downloaded` en `training.exercise_alternatives.replaced` (alleen identifiers, geen vrije tekst; geen persoonsgegevens van klanten, want die bevat de bibliotheek niet).
+
+## 20. Ontwerp (P3.2): rechten voor schema's en templates
+
+Status: ontwerp, nog niet gebouwd. De opzet (een recht voor lezen en een voor schrijven, publiceren inbegrepen) volgt uit D-146.
+
+**Rechten (twee, migratie `<tijdstempel>_workout_plans_permissions`, na de tabellenmigratie en na die van P3.1; module `training`).** `training.plans.read` (schema's en templates, hun versies en inhoud bekijken, ook gearchiveerde en concepten) en `training.plans.write` (aanmaken, wijzigen, archiveren en terugzetten van schema's en templates; concepten maken, vervangen en weggooien; **publiceren**; kopiëren tussen template en schema). Eén paar rechten dekt schema's én templates: een template is werkmateriaal van dezelfde trainer, een tweede paar zou bij de eerste klant geen onderscheid maken. Net als bij `training.exercises.*` impliceert `write` niet automatisch `read`; de routes controleren per actie het juiste recht en een schrijfrol krijgt in de standaardtoewijzing altijd beide. Bewust geen apart `training.plans.publish` en geen apart archiefrecht (D-146, alternatief (c)): zolang er geen toewijzing is (P3.3), ziet geen klant iets van een publicatie, en bij één trainer per onderneming (D-113) scheidt een tweede recht geen rollen.
+
+| Systeemrol | Standaard |
+|---|---|
+| `owner` | beide (42 rechten in totaal, na de 40 van P3.1) |
+| `trainer` | beide: schema's bouwen is het kernwerk van de trainer |
+| `client` | geen; de klant ziet een schema pas als toegewezen schema in P3.3 en wijzigt het nooit (D-008, D-014) |
+
+`create_system_roles` wordt aangepast en een backfill kent de rechten toe aan bestaande ondernemingen (zelfde patroon als `..080100`, `..140100` en de rechtenmigratie van P3.1). De rechten `training.self.*` voor de klant (eigen toegewezen schema en eigen registraties) volgen met P3.3 in een eigen migratie; een recht waarmee een klant een schema of template leest of wijzigt bestaat niet. Het tellen van de rechten gaat ervan uit dat P3.1 eerst is gebouwd; wijzigt de bouwvolgorde, dan verschuiven alleen de totalen.
+
+**Routes.** Alle routes onder `training/plans` en `training/templates` hebben `@RequiresModule('training')` plus een van de twee rechten (zie [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md), Ontwerp P3.2). Module uitgeschakeld: 403 `module_disabled`; ontbrekend recht: 403; een schema, template of versie van een andere onderneming: 404 (de onderneming komt uit de sessie, nooit uit invoer; een `tenantId` in een body wordt geweigerd). Een klantaccount heeft geen van beide rechten en krijgt 403. Platformbeheerders hebben geen toegang: geen Control Plane-route en geen grants (D-016, D-061, D-111).
+
+**Auditlog.** Mutaties schrijven `training.plan.created|updated|archived|restored`, `training.plan_version.created|discarded|published`, `training.plan.copied_from_template`, `training.template.created|updated|archived|restored`, `training.template_version.created|discarded|published` en `training.template.copied_from_plan`; alleen identifiers (schema, template, versie, `versionNo`), geen vrije tekst en geen inhoud. Het opslaan van een concept (`PUT .../content`) wordt niet apart gelogd (te veel ruis, geen historie); de publicatie is het moment waarop iets vastligt. Lezen van schema's wordt niet gelogd: ze bevatten geen persoonsgegevens (zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §16).

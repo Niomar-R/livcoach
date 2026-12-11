@@ -162,7 +162,7 @@ Training, voeding, voortgang, communicatie en facturatie verwijzen altijd naar `
 
 ## 6. Training
 
-De tabellen `exercises`, `exercise_media`, `exercise_muscle_groups`, `exercise_equipment` en `exercise_alternatives` (P3.1) zijn volledig uitgewerkt in §19; de kernvelden hieronder zijn het globale overzicht uit de bron.
+De tabellen `exercises`, `exercise_media`, `exercise_muscle_groups`, `exercise_equipment` en `exercise_alternatives` (P3.1) zijn volledig uitgewerkt in §19; de kernvelden hieronder zijn het globale overzicht uit de bron. De tabellen `workout_templates`, `workout_plans`, `workout_plan_versions`, `workout_days`, `workout_exercises` en `workout_sets` (P3.2) zijn uitgewerkt in §20 (ontwerp, D-143 tot en met D-148); daar staan ook de afwijkingen van dit overzicht.
 
 | Tabel | Soort | Kernvelden | Constraints en opmerkingen |
 |---|---|---|---|
@@ -476,3 +476,162 @@ Waarom de platformrol niets krijgt: P3 heeft geen platformbibliotheek en geen be
 ### 19.5 Media via Files
 
 Nieuw bestandsdoel `exercise_media` in `FILE_PURPOSES` en `FILE_PURPOSE_POLICIES` van `@livcoach/domain` (eigenaarmodule `training`, `owner_ref` = oefening): afbeeldingen `image/png`, `image/jpeg`, `image/webp` tot 10 MiB; video `video/mp4` tot 100 MiB (D-140). Verder dezelfde keten als bij klantdocumenten (SECURITY_PRIVACY.md §4): registratie in `pending_upload`, ondertekende upload, de worker bepaalt het type uit de eerste bytes (voor MP4 de `ftyp`-box; dat is een uitbreiding van de detectie), scant met ClamAV, en pas na `clean` is het bestand `available`. Het bestand is **niet** bereikbaar via de algemene Files-endpoints (die zijn beperkt tot purpose `document`) en heeft geen `file_access_grants`; ophalen loopt via de Training-route `POST /training/exercises/:exerciseId/media/:mediaId/download-url` met recht `training.exercises.read`, een ondertekende URL van minuten en een auditregel. Een klant krijgt in P3.1 geen toegang; in P3.3 volgt een klantroute die alleen media van oefeningen in het eigen toegewezen schema levert. De oefeningbibliotheek van een onderneming bevat geen klantgegevens; mediabestanden mogen dus geen klantopnamen zijn (zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §15).
+
+## 20. Ontwerp (P3.2): trainingsschema's en templates
+
+Status: ontwerp, nog niet gebouwd. De keuzes D-143 tot en met D-148 zijn vastgesteld door de opdrachtgever op 2026-12-11; waar dit ontwerp ervan afhangt, staat het nummer erbij. Vastgesteld en hier gevolgd: D-014 (schema en uitvoering zijn gescheiden structuren), D-016 en D-061 (platformrol zonder dossiergrants), D-063 en D-064 (samengestelde sleutels, UUIDv7), D-065 en D-137 (oefeningen binnen de eigen onderneming), D-142 (naamsnapshot in de schemaregels) en ontwikkelregel 7 (geen verlies van historie).
+
+**Migraties (later, niet nu te schrijven; centraal en serieel, elk met `down.sql` en migratietest; pas na de migraties van P3.1).** `<tijdstempel>_workout_plans` (de zes tabellen, triggers, RLS en grants) en daarna apart `<tijdstempel>_workout_plans_permissions` (twee rechten, `create_system_roles` plus backfill, zoals `..080100`, `..140100` en de rechtenmigratie van P3.1). Rollback van de tabellenmigratie: `down.sql` verwijdert de zes tabellen in omgekeerde volgorde (sets, oefeningen, dagen, versies, schema's, templates) zonder `CASCADE`, zodat het dichtfaalt zodra een tabel van P3.3 (`assigned_workout_plans`, registraties) ernaar verwijst; na ingebruikname in productie geldt alleen vooruit repareren, omdat gepubliceerde schema's historie zijn. Rollback van de rechtenmigratie verwijdert de rechten uit `role_permissions` en `permissions` en zet `create_system_roles` terug.
+
+**Eigenaar.** De module Training (module key `training`) is eigenaar van alle zes tabellen. Andere modules raken ze niet aan; P3.3 verwijst via samengestelde sleutels en leest via een publieke interface van Training. Er is geen koppeling met Files, CRM of Scheduling.
+
+### 20.1 Overzicht en afwijkingen van het overzicht in §6
+
+Alle zes zijn soort **Tenant** (geen gemengde tabellen: schema's en templates zijn werk van een onderneming, een platformsjabloon bestaat niet, D-137), UUIDv7 door de applicatie, `created_at` en `updated_at` (`timestamptz`), CHECK in plaats van enums, `UNIQUE (tenant_id, id)` op elke tabel (D-063). Het overzicht in §6 is het uitgangspunt; dit ontwerp wijkt daarvan op deze punten af (de afwijkingen staan bij het betrokken voorstel):
+
+| Afwijking van §6 / de bron | Voorstel |
+|---|---|
+| `workout_plans` heeft geen `client_id`; de klant komt in de toewijzing | D-144 |
+| `workout_plan_versions` hoort bij een schema **of** een template (`plan_id` of `template_id`); ook templates hebben versies | D-143 |
+| `workout_exercises` en `workout_sets` bewaren ook `plan_version_id` (afgeleid, afgedwongen met een samengestelde FK) | zie 20.2 |
+| `workout_exercises` bewaart `exercise_name` (naamsnapshot) | D-142 (vastgesteld) |
+| `workout_sets.target_reps` wordt `target_reps_min` en `target_reps_max`; erbij `target_duration_seconds`, `target_rpe`; `target_weight` heet `target_weight_kg` | D-145 |
+
+### 20.2 Tabellen
+
+**`workout_templates`** en **`workout_plans`** hebben dezelfde kolommen; een template is een kopregel zonder klantverband (D-143).
+
+| Kolom | Type | Regels |
+|---|---|---|
+| `id` | uuid | PK |
+| `tenant_id` | uuid | verplicht; FK naar `tenants` |
+| `name` | text | 1 tot 120 tekens na `btrim` |
+| `name_normalized` | text | zoals bij `exercises`, door de trigger gezet; alleen voor sorteren en zoeken, **niet uniek** (D-148) |
+| `description` | text, nullable | hoogstens 2000 tekens, platte tekst |
+| `status` | text | `active` of `archived` (standaard `active`) |
+| `archived_at` | timestamptz, nullable | gevuld precies als `status = 'archived'` (CHECK) |
+| `current_version_id` | uuid, nullable | de nieuwste **gepubliceerde** versie; leeg zolang er niets is gepubliceerd. Samengestelde FK `(tenant_id, id, current_version_id)` naar `workout_plan_versions (tenant_id, plan_id, id)` (bij templates `(tenant_id, template_id, id)`), zodat de verwijzing alleen naar een versie van dit schema of deze template kan wijzen (`MATCH SIMPLE`: leeg wordt niet gecontroleerd, gewenst) |
+| `created_by` | uuid | trainer of eigenaar; samengestelde FK `(tenant_id, created_by)` naar `users` |
+| `created_at`, `updated_at` | timestamptz | |
+
+Index: lijstindex `(tenant_id, status, name_normalized, id)` op beide.
+
+**`workout_plan_versions`**: één rij per versie van een schema of template (naam uit de bron behouden).
+
+| Kolom | Type | Regels |
+|---|---|---|
+| `id` | uuid | PK |
+| `tenant_id` | uuid | verplicht |
+| `plan_id` | uuid, nullable | samengestelde FK `(tenant_id, plan_id)` naar `workout_plans`, RESTRICT |
+| `template_id` | uuid, nullable | samengestelde FK `(tenant_id, template_id)` naar `workout_templates`, RESTRICT; `CHECK (num_nonnulls(plan_id, template_id) = 1)` |
+| `status` | text | `draft` of `published` (standaard `draft`; D-146) |
+| `version_no` | integer, nullable | ≥ 1; **toegekend bij publicatie**, door de trigger; `CHECK ((status = 'published') = (version_no IS NOT NULL))` |
+| `revision` | integer | ≥ 1, standaard 1; teller voor optimistische controle bij bewerken en publiceren (D-146); de applicatie verhoogt hem bij elke inhoudswijziging van het concept, de trigger eist dat hij per `UPDATE` met precies 1 stijgt |
+| `change_note` | text, nullable | hoogstens 500 tekens: wat is er in deze versie gewijzigd (voor TR-04) |
+| `copied_from_version_id` | uuid, nullable | herkomst bij een kopie (D-143); samengestelde FK `(tenant_id, copied_from_version_id)` naar `workout_plan_versions (tenant_id, id)`, RESTRICT; alleen informatief, geen levende koppeling |
+| `created_by` | uuid | samengestelde FK naar `users` |
+| `published_by`, `published_at` | uuid, timestamptz, nullable | gevuld precies bij `published` (CHECK); door de trigger gezet uit `app.actor_id` en `clock_timestamp()`, niet door de applicatie |
+| `created_at`, `updated_at` | timestamptz | |
+
+Constraints en indexen: `UNIQUE (tenant_id, id)`; `UNIQUE (tenant_id, plan_id, id)` en `UNIQUE (tenant_id, template_id, id)` (doel van de FK's hierboven en van P3.3); `UNIQUE (tenant_id, plan_id, version_no)` en `UNIQUE (tenant_id, template_id, version_no)` (een gewone unieke index laat meerdere lege waarden toe, dus concepten botsen niet); **één concept per schema of template**: partiële unieke indexen `(tenant_id, plan_id) WHERE status = 'draft' AND plan_id IS NOT NULL` en `(tenant_id, template_id) WHERE status = 'draft' AND template_id IS NOT NULL`; lijstindex `(tenant_id, plan_id, status, version_no DESC)` en dezelfde voor `template_id`.
+
+**`workout_days`**: `id`, `tenant_id`, `plan_version_id`, `position` (integer 0 tot 13), `name` (text, 1 tot 80 tekens), `notes` (text, nullable, hoogstens 1000 tekens, platte tekst), tijdstempels. Samengestelde FK `(tenant_id, plan_version_id)` naar `workout_plan_versions`, `ON DELETE CASCADE` (de inhoud hoort bij de versie; verwijderen kan alleen bij een concept, zie 20.4). `UNIQUE (tenant_id, plan_version_id, position)`; `UNIQUE (tenant_id, plan_version_id, id)` (doel van de FK hieronder en van P3.3).
+
+**`workout_exercises`**: `id`, `tenant_id`, `plan_version_id`, `workout_day_id`, `exercise_id`, `exercise_name` (text, 1 tot 120; naamsnapshot, 20.5), `position` (integer 0 tot 29), `notes` (text, nullable, hoogstens 1000 tekens), tijdstempels. Samengestelde FK `(tenant_id, plan_version_id, workout_day_id)` naar `workout_days (tenant_id, plan_version_id, id)`, CASCADE (zo kan een oefeningregel nooit bij een dag van een andere versie horen); samengestelde FK `(tenant_id, exercise_id)` naar `exercises (tenant_id, id)`, **RESTRICT** (§19.3). `UNIQUE (tenant_id, workout_day_id, position)`; `UNIQUE (tenant_id, plan_version_id, id)`; index `(tenant_id, exercise_id)` ("waar wordt deze oefening gebruikt"). Dezelfde oefening mag meerdere keren op een dag staan (bijvoorbeeld warming-up en hoofdset).
+
+**`workout_sets`**: `id`, `tenant_id`, `plan_version_id`, `workout_exercise_id`, `position` (integer 0 tot 19), het voorschrift (D-145) en tijdstempels. Samengestelde FK `(tenant_id, plan_version_id, workout_exercise_id)` naar `workout_exercises (tenant_id, plan_version_id, id)`, CASCADE. `UNIQUE (tenant_id, workout_exercise_id, position)`.
+
+| Voorschriftkolom | Type | Regels |
+|---|---|---|
+| `target_reps_min`, `target_reps_max` | integer, nullable | 1 tot 100; beide gevuld of beide leeg; `max ≥ min`; een vast aantal is `min = max` |
+| `target_duration_seconds` | integer, nullable | 1 tot 7200; voor tijdgebonden oefeningen |
+| `target_weight_kg` | numeric(6,2), nullable | 0 tot en met 999,99; alleen kilogrammen; leeg = eigen gewicht of vrij te kiezen |
+| `target_rpe` | numeric(3,1), nullable | 1 tot en met 10 in stappen van 0,5 (CHECK) |
+| `rest_seconds` | integer, nullable | 0 tot en met 3600; de rust na deze set |
+
+`CHECK (num_nonnulls(target_reps_min, target_duration_seconds) = 1)`: een set schrijft herhalingen **of** tijd voor, nooit allebei en nooit geen van beide. Gewicht en RPE zijn bij beide soorten toegestaan.
+
+**Grenzen per versie** (D-145): hoogstens 14 dagen, 30 oefeningregels per dag en 20 sets per oefeningregel. De triggers tellen onder een slot op de versierij (20.4), zodat gelijktijdige schrijvers de grens niet omzeilen; de API geeft dezelfde grenzen vooraf als `422 validation_failed`.
+
+### 20.3 Levenscyclus, nummering en gelijktijdigheid
+
+Naar het voorbeeld van de intakeformulieren (D-134): **concept → gepubliceerd → onveranderlijk** (D-146).
+
+1. Een nieuw schema of template krijgt in dezelfde transactie een leeg concept. Een kopie (20.6) begint ook als concept.
+2. Het concept is vrij te wijzigen (dagen, oefeningen, sets, `change_note`) en weg te gooien (verwijderen van de versierij, de inhoud verdwijnt mee).
+3. **Publiceren** is één `UPDATE` die `status` van `draft` naar `published` zet. De trigger `workout_plan_versions_guard` doet daarbij, in deze volgorde: (a) slot nemen op de kopregel (`FOR UPDATE` op het schema of de template; dat serialiseert publiceren, archiveren en het aanmaken van een concept); (b) weigeren als de kopregel gearchiveerd is; (c) controleren dat de versie volledig is (minstens één dag, elke dag minstens één oefening, elke oefening minstens één set; anders weigeren); (d) controleren dat elke oefening nog `active` is (`FOR SHARE` op de oefeningrijen; anders weigeren, D-147); (e) elke oefeningregel "aanraken", zodat de naamsnapshot de naam **op het moment van publiceren** bevat (20.5); (f) `version_no` = hoogste bestaande nummer van deze kopregel plus 1 (onder het slot van (a); aaneengesloten, nooit hergebruikt), `published_at` en `published_by` zetten; (g) na afloop, in een AFTER-trigger, `current_version_id` van de kopregel naar deze versie zetten (en `updated_at`).
+4. Wijzigen van iets dat gepubliceerd is = een nieuw concept aanmaken als kopie van de huidige gepubliceerde versie (`copied_from_version_id` wijst naar de bron). Eerdere versies blijven staan en zijn raadpleegbaar (TR-04).
+
+**Gelijktijdigheid.** (1) Twee gelijktijdige publicaties van verschillende concepten kunnen er niet zijn (één concept per kopregel); twee gelijktijdige publicaties van **hetzelfde** concept: de tweede wacht op het slot van de eerste, ziet dan `published` en wijzigt niets (de API beantwoordt dat idempotent met 200 en de bestaande versie). (2) Het versienummer komt uit het slot op de kopregel; twee schema's hebben aparte sloten, dus publiceren van verschillende schema's blokkeert elkaar niet. (3) Twee gelijktijdige aanvragen voor een concept: de partiële unieke index geeft `23505`, door de API vertaald naar 409 `draft_exists`. (4) Elke wijziging van de inhoud van een concept neemt `FOR UPDATE` op de versierij (de kindtriggers, 20.4); publiceren en bewerken van hetzelfde concept serialiseren dus, en geen kindrij kan tijdens of na publicatie nog binnenkomen. (5) Twee trainers die hetzelfde concept bewerken: de revisieteller (D-146) maakt van het tweede opslaan een 409 `revision_conflict` in plaats van een stilzwijgende overschrijving. (6) Volgorde van sloten overal gelijk: kopregel, dan versie, dan oefening (`exercises`, `FOR SHARE`); een lus is daardoor uitgesloten. (7) Archiveren van een oefening gaat via `UPDATE` op de oefeningrij en wacht dus op een publicatie die de rij met `FOR SHARE` vasthoudt; daarna ziet de publicatie de oefening nog als actief en blijft consistent met het moment van publiceren.
+
+### 20.4 Onveranderlijkheid en triggers
+
+Bedrijfsregels staan in de database (zoals bij CRM, §16), als `SECURITY INVOKER` triggers, in dezelfde migratie als de tabel.
+
+- `workout_templates_guard` en `workout_plans_guard` (BEFORE INSERT OR UPDATE OR DELETE): zetten `name_normalized`; `tenant_id`, `created_by` en `created_at` zijn onveranderlijk; `archived_at` volgt de status; `current_version_id` mag alleen veranderen naar een **gepubliceerde** versie van dezelfde kopregel met een hoger `version_no` dan de huidige (monotoon); DELETE alleen voor de eigenaarsrol (opruimen in tests en `down.sql`; geen API-pad, regel 7). Een gearchiveerde kopregel accepteert geen nieuw concept en geen publicatie, wel terugzetten.
+- `workout_plan_versions_guard` (BEFORE INSERT OR UPDATE OR DELETE): INSERT alleen als `draft` zonder `version_no` en zonder publicatiegegevens, met `revision = 1`, met een actieve kopregel (die met `FOR SHARE` wordt vastgehouden, zodat gelijktijdig archiveren wacht) en, bij `copied_from_version_id`, een **gepubliceerde** bron. UPDATE: een gepubliceerde versie is **volledig onveranderlijk** (geen kolom, ook `updated_at` niet; voor welke rol ook, de tabeleigenaar inbegrepen); een concept mag alleen `change_note`, `revision` (+1 per update) en de publicatie (3 in 20.3) wijzigen; `plan_id`, `template_id`, `copied_from_version_id`, `created_by` en `created_at` zijn altijd onveranderlijk. DELETE: een gepubliceerde versie is nooit te verwijderen door `livcoach_app`; een concept wel; de tabeleigenaar kan alles verwijderen (zelfde afweging als hierboven; de FK's van P3.3 maken een gebruikte versie in de praktijk onverwijderbaar).
+- `workout_days_guard`, `workout_exercises_guard`, `workout_sets_guard` (BEFORE INSERT OR UPDATE OR DELETE): nemen `FOR UPDATE` op de versierij en weigeren **elke** wijziging, toevoeging of verwijdering zodra die versie `published` is (voor INSERT, UPDATE en DELETE; de tabeleigenaar valt hier ook onder, behalve bij DELETE zoals hierboven). Daarnaast: `tenant_id`, `plan_version_id`, de ouderverwijzing (`workout_day_id`, `workout_exercise_id`) en `created_at` zijn onveranderlijk; de aantallen uit 20.2 worden geteld; een oefeningregel zet `exercise_name` (20.5).
+- **Geen `TRUNCATE`** op de zes tabellen: een statement-trigger weigert het, ook voor de tabeleigenaar (zoals bij `audit_logs`). `DROP` blijft voorbehouden aan migraties.
+- Foutmeldingen dragen een vaste code in de melding (bijvoorbeeld `workout_version_published`, `workout_version_incomplete`, `workout_exercise_archived`, `workout_limit_exceeded`) die de API naar de foutcodes van [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) vertaalt; zo leidt niets tot een 500.
+
+### 20.5 Verwijzing naar oefeningen en naamsnapshot (D-142)
+
+`workout_exercises.exercise_id` verwijst met de samengestelde FK `(tenant_id, exercise_id)` naar `exercises (tenant_id, id)`, RESTRICT: een oefening met schemaregels is nooit fysiek te verwijderen (ze wordt in P3.1 al niet verwijderd; dit is de reden achter §19.3). Omdat `tenant_id` van de regel altijd gevuld is, wijst de FK nooit naar een platformrij (`tenant_id` leeg): een platformoefening (later, D-065, D-137) moet eerst als eigen kopie worden overgenomen, zodat de historie niet afhangt van een rij die de onderneming niet beheert. Een oefening van een andere onderneming is onmogelijk.
+
+**Naamsnapshot.** `exercise_name` wordt **uitsluitend door `workout_exercises_guard`** gezet: bij elke INSERT en bij elke UPDATE leest de trigger de naam van de oefening (`FOR SHARE`) en overschrijft wat de applicatie meestuurt (een client kan de snapshot dus niet vervalsen). Bij publiceren raakt de versietrigger alle regels aan (stap (e) in 20.3), zodat een gepubliceerde regel de naam bevat zoals die was op het moment van publiceren, en daarna nooit meer verandert (20.4). Een latere naamswijziging van de oefening raakt dus geen gepubliceerde versie; een nieuw concept (kopie) leest de naam opnieuw. De naam van de oefening zoals die nu is, ziet de API als `currentName`.
+
+**Gearchiveerde oefening (D-147).** De database eist `active` op één plek: bij **publiceren** (stap (d)); de API weigert bovendien het nieuw toevoegen van een gearchiveerde oefening aan een concept (409 `exercise_archived`). Bestaande regels in een concept of kopie mogen blijven staan en zijn in de API gemarkeerd. Zo blijft een kopie met één verouderde oefening bewerkbaar, en bevat een gepubliceerde versie alleen oefeningen die op dat moment actief waren. Een oefening die archiveren moet, wordt niet geblokkeerd door schemaregels: archiveren is omkeerbaar en raakt gepubliceerde versies niet.
+
+### 20.6 Kopiëren
+
+Kopiëren gebeurt in de applicatie in **één transactie** en is een echte kopie met nieuwe id's (D-143, bron: "er blijft geen levende koppeling"):
+
+- *Template naar schema* (`copy-to-plan`): maakt een nieuw schema met een concept dat de inhoud van de **huidige gepubliceerde versie** van de template bevat; `copied_from_version_id` bewaart die versie. Geen gepubliceerde versie: 409 `no_published_version`.
+- *Schema naar template* ("opslaan als template", TR-01): idem in omgekeerde richting, vanuit een gepubliceerde versie van het schema (standaard de huidige, of een gekozen).
+- *Nieuw concept uit de huidige versie* (wijzigen, 20.3): idem binnen dezelfde kopregel.
+
+De kopie neemt dagen, oefeningen, sets en notities over, niet de naamsnapshot (die wordt door de trigger opnieuw gezet). Wijzigen van de bron na het kopiëren verandert de kopie niet, en andersom. Een bron die gepubliceerd is, kan niet meer veranderen, dus de kopie is reproduceerbaar. Er is geen recursie en geen "synchroniseren met template".
+
+### 20.7 Historie en archiveren
+
+Geen fysieke verwijdering via de applicatie: `livcoach_app` heeft geen `DELETE`-grant op `workout_templates` en `workout_plans`; archiveren via `status` en `archived_at`, terugzetten kan (D-148). Gepubliceerde versies en hun inhoud zijn onveranderlijk en blijven bewaard zolang de onderneming bestaat (regel 7); alleen concepten zijn weg te gooien, omdat een concept nog geen historie is. Een gearchiveerd schema of template is alleen-lezen (ook het concept) en komt niet in standaardlijsten; het niet meer toewijzen van een gearchiveerd schema (P3.3) laat bestaande toewijzingen ongemoeid. D-014 en de verplichte acceptatietest "wijzigingen aan toekomstige schema's wijzigen geen historische trainingen" zijn in P3.2 aantoonbaar op de manier waarop historie ontstaat: een nieuwe publicatie voegt rijen toe en wijzigt geen bestaande versie (test 6 in 20.9); in P3.3 verwijst een toewijzing en een registratie naar die onveranderlijke versie.
+
+### 20.8 RLS en grants
+
+Alle zes: `ENABLE` en `FORCE ROW LEVEL SECURITY` in dezelfde migratie als de tabel (regel 4), policy `tenant_isolation` (`FOR ALL TO livcoach_app`, `tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid` in USING en WITH CHECK). Geen gemengde tabellen, dus geen aparte policies per werkwoord. De platformrol, `livcoach_worker` en `livcoach_readonly` hebben **geen enkele grant en geen policy** (D-016, D-061, D-111). Expliciet per tabel per rol in de migratie; geen `DEFAULT PRIVILEGES`.
+
+| Tabel | `livcoach_app` | `livcoach_platform` | `livcoach_worker` | `livcoach_readonly` |
+|---|---|---|---|---|
+| `workout_templates` | `SELECT, INSERT`; `UPDATE (name, name_normalized, description, status, archived_at, current_version_id, updated_at)`; geen `DELETE` | geen | geen | geen |
+| `workout_plans` | idem | geen | geen | geen |
+| `workout_plan_versions` | `SELECT, INSERT, DELETE` (alleen concepten, door de trigger); `UPDATE (status, revision, change_note, updated_at)` | geen | geen | geen |
+| `workout_days` | `SELECT, INSERT, DELETE`; `UPDATE (position, name, notes, updated_at)` | geen | geen | geen |
+| `workout_exercises` | `SELECT, INSERT, DELETE`; `UPDATE (exercise_id, position, notes, updated_at)` | geen | geen | geen |
+| `workout_sets` | `SELECT, INSERT, DELETE`; `UPDATE (position, target_reps_min, target_reps_max, target_duration_seconds, target_weight_kg, target_rpe, rest_seconds, updated_at)` | geen | geen | geen |
+
+`version_no`, `published_at`, `published_by` en `exercise_name` staan bewust niet in de `UPDATE`-grants: ze worden door triggers gezet. (Bij `INSERT` mag de applicatie een kolom wel noemen; de trigger overschrijft `exercise_name` en weigert een gevulde `version_no`.) De trigger die `current_version_id` bijwerkt draait als `SECURITY INVOKER` en gebruikt daarom de kolomgrant op de kopregel. De platformrol krijgt niets omdat de Control Plane geen schema's beheert (D-061); `livcoach_worker` heeft geen taak met deze tabellen in P3.2 (er zijn geen domeinevents en geen bestanden). De tenantisolatieset (XM-01 tot en met XM-04) en `catalog.test.ts` worden met de zes tabellen uitgebreid.
+
+### 20.9 Aansluiting op P3.3
+
+P3.3 (niet uitgewerkt) bouwt hierop zonder de tabellen van P3.2 te wijzigen:
+
+- `assigned_workout_plans` verwijst met een samengestelde FK `(tenant_id, plan_id, plan_version_id)` naar `workout_plan_versions (tenant_id, plan_id, id)`; omdat `plan_id` daar verplicht is, kan een versie van een template niet worden toegewezen. Een trigger in P3.3 eist `status = 'published'` en een actief schema. Een concept heeft geen `version_no` en is daardoor nooit "de" versie van een toewijzing.
+- Registraties (`workout_sessions`, `workout_set_logs`) verwijzen naar dezelfde onveranderlijke versie en kunnen met `UNIQUE (tenant_id, plan_version_id, id)` op dagen en oefeningregels afdwingen dat een dag of oefening bij die versie hoort. Het voorschrift van een registratie is daarmee altijd te herleiden tot de rijen waarop het was gebaseerd (TR-03).
+- Lezen door P3.3 en door de klantroutes loopt via een publieke interface van Training (zoals `ClientDirectory` bij CRM), niet via de tabellen. De naam van het schema op de toewijzing legt P3.3 zelf vast als momentopname (zoals `client_packages`).
+- Of een toewijzing na een nieuwe publicatie automatisch of handmatig naar de nieuwe versie gaat, is een vraag voor het ontwerp van P3.3; in P3.2 verandert een nieuwe publicatie niets aan bestaande toewijzingen (ze bestaan nog niet).
+- Persoonsgegevens: zie [SECURITY_PRIVACY.md](SECURITY_PRIVACY.md) §16; export en wissen per klant horen bij P3.3 (D-124).
+
+**Tests (`database/tests/db/workout-plans.test.ts`, als `livcoach_app` tegen een echte PostgreSQL).**
+
+1. Onderneming A ziet geen rij van B in alle zes tabellen; zonder tenantcontext nul rijen; INSERT met `tenant_id` van B of een lege `tenant_id` wordt geweigerd.
+2. Een oefeningregel met een oefening van een andere onderneming, met een platformrij (aangemaakt met de eigenaarsrol) of met een niet-bestaande oefening wordt geweigerd; een dag, oefeningregel of set met een `plan_version_id` van een andere versie wordt geweigerd (samengestelde FK's).
+3. Een gepubliceerde versie weigert elke `UPDATE` en elke INSERT, UPDATE en DELETE op haar dagen, oefeningregels en sets, ook voor de tabeleigenaar (UPDATE/INSERT); `livcoach_app` kan een gepubliceerde versie niet verwijderen; `TRUNCATE` is geweigerd.
+4. Publiceren: kent `version_no` 1, 2, 3 toe (aaneengesloten, ook na het weggooien van een concept), zet `published_at` en `published_by`, zet `current_version_id`; een tweede concept naast een bestaand concept wordt geweigerd; `current_version_id` kan niet naar een concept, een andere kopregel of een lagere versie wijzen.
+5. Publiceren weigert een lege versie, een dag zonder oefeningen, een oefening zonder sets, een gearchiveerde oefening en een gearchiveerde kopregel; de naamsnapshot staat op de naam van het moment van publiceren; hernoemen van de oefening daarna wijzigt de gepubliceerde regel niet, een nieuw concept (kopie) krijgt de nieuwe naam.
+6. **Historie (verplichte acceptatietest):** een inhoudshash (alle dagen, regels en sets, in volgorde) van versie 1 is vóór en na het publiceren van versie 2 en 3 en na het archiveren van het schema gelijk; een oefening met schemaregels is niet te verwijderen (RESTRICT) en na archiveren staat de regel nog in versie 1.
+7. Voorschrift: een set met herhalingen én tijd, met geen van beide, met `max < min`, met RPE 10,3, met een negatief gewicht of rust buiten het bereik wordt geweigerd; grenzen van 14 dagen, 30 oefeningen en 20 sets; de grenzen zijn ook gelijktijdig niet te omzeilen.
+8. Gelijktijdig (twee verbindingen): twee keer hetzelfde concept publiceren geeft één versie; gelijktijdig een concept aanmaken geeft één concept (23505); gelijktijdig publiceren en een regel toevoegen laat de regel nooit in de gepubliceerde versie komen; gelijktijdig publiceren en de oefening archiveren is consistent; het versienummer blijft aaneengesloten over opeenvolgende rondes van "concept maken, gelijktijdig publiceren"; publiceren van twee verschillende schema's blokkeert elkaar niet.
+9. Geen `DELETE` voor `livcoach_app` op `workout_templates` en `workout_plans`; `livcoach_platform`, `livcoach_worker` en `livcoach_readonly` hebben geen enkele grant op de zes tabellen; een `UPDATE` op `version_no`, `published_at` of `exercise_name` wordt geweigerd (grant).
+10. Kopiëren (via de service, in de integratietest): de kopie heeft nieuwe id's en identieke inhoud, `copied_from_version_id` wijst naar een gepubliceerde bron; een concept als bron wordt geweigerd; wijzigen van de bron raakt de kopie niet en omgekeerd.
+11. `catalog.test.ts` blijft groen (RLS, FORCE, policy en `UNIQUE (tenant_id, id)` op alle zes).
+12. Migratietest: up, down en opnieuw up; `down.sql` faalt dicht als er (in de P3.3-migratietest) verwijzingen zijn.

@@ -27,7 +27,7 @@ Zie [ROADMAP.md](ROADMAP.md) §3 P3 voor taken en acceptatietests. Voorgestelde 
 | Plak | Inhoud |
 |---|---|
 | P3.1 | Oefeningendatabase: `exercises`, `exercise_media` (via Files), `exercise_muscle_groups`, `exercise_equipment`, `exercise_alternatives`. **Gebouwd (database, API `/api/v1/training`, api-client en tests).** Ontwerp: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19. De Trainer Web-schermen horen bij P3.4. |
-| P3.2 | Schema's en templates: `workout_templates`, `workout_plans`, `workout_plan_versions`, `workout_days`, `workout_exercises`, `workout_sets`; een gepubliceerde versie is onveranderlijk. |
+| P3.2 | Schema's en templates: `workout_templates`, `workout_plans`, `workout_plan_versions`, `workout_days`, `workout_exercises`, `workout_sets`; een gepubliceerde versie is onveranderlijk. Ontwerp vastgesteld (D-143 t/m D-148): [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §20. |
 | P3.3 | Toewijzing en registratie: `assigned_workout_plans`, `workout_sessions`, `workout_set_logs`; toewijzing zonder terugwerkende kracht, idempotente inzending (client-id plus Idempotency-Key), synchronisatie op API-niveau. Privacy-poort voor export en wissen aansluiten (D-124). |
 | P3.4 | Trainer Web: Trainingen (oefeningen, schema's, toewijzen, registraties bekijken), plus Playwright-rooktest. |
 

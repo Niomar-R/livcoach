@@ -431,7 +431,7 @@ Status: gebouwd in P3.1. Tabellen en regels: [DATABASE_DESIGN.md](DATABASE_DESIG
 
 **Conventies.** Cursorpaginering (§4.5): `limit` (standaard 25, maximaal 100), `cursor` (base64url van `(name_normalized, id)`; een ongeldige cursor is 400 `invalid_cursor`), antwoord `{ items, nextCursor }`, `includeTotal=true` voegt `total` toe. Veldnamen in camelCase, identifiers UUID, tijden ISO 8601 UTC. Foutvorm volgens §4.4 (`code`, `title`, `detail`, per veld `errors`). Een onbekende oefening, of een oefening van een andere onderneming, is 404 `not_found`.
 
-**Idempotentie.** `POST /training/exercises` en `POST .../media` accepteren een optionele `Idempotency-Key` (UUID; §4.9 en [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13.4: zelfde sleutel en inhoud geeft het eerste antwoord zonder tweede effect, zelfde sleutel met andere inhoud 409, bewaartermijn 24 uur). De overige schrijfacties zijn van nature herhaalbaar: `PATCH` en `PUT` met dezelfde inhoud geven hetzelfde resultaat, `archive` en `restore` op een oefening die al in die toestand is geven 200 zonder wijziging en zonder tweede auditregel, `DELETE` van een niet meer bestaande mediaregel is 404. Bij `POST .../media` bewaart de sleutel alleen de mediaregel: de ondertekende upload-URL wordt na de commit gemaakt, ook bij een herhaling (telkens een verse URL, nooit in `idempotency_keys`; SECURITY_PRIVACY.md §6).
+**Idempotentie.** `POST /training/exercises` en `POST .../media` accepteren een optionele `Idempotency-Key` (UUID; §4.9 en [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13.4: zelfde sleutel en inhoud geeft het eerste antwoord zonder tweede effect, zelfde sleutel met andere inhoud 409, bewaartermijn 24 uur). De overige schrijfacties zijn van nature herhaalbaar: `PATCH` en `PUT` met dezelfde inhoud geven hetzelfde resultaat, `archive` en `restore` op een oefening die al in die toestand is geven 200 zonder wijziging en zonder tweede auditregel, `DELETE` van een niet meer bestaande mediaregel is 404. Bij `POST .../media` bewaart de sleutel alleen de mediaregel: de ondertekende upload-URL wordt na de commit gemaakt, ook bij een herhaling (telkens een verse URL, nooit in `idempotency_keys`; SECURITY_PRIVACY.md §6).
 
 **Representaties.**
 
@@ -482,3 +482,69 @@ De databaseconstraints (naam, 10-grens, tenantgelijkheid) zijn het vangnet; de A
 **Events (outbox).** Alleen die van Files voor media (`files.file.scan_requested`, `files.file.available`, `files.file.rejected`, `files.file.deleted`); Training schrijft in P3.1 zelf geen domeinevents.
 
 **OpenAPI.** Alle routes en DTO's staan in de specificatie met voorbeelden; de native apps gebruiken die in P3.3 voor de klantroutes.
+
+## Ontwerp (P3.2): Training, schema's en templates
+
+Status: ontwerp, nog niet gebouwd. De keuzes D-143 tot en met D-148 zijn vastgesteld door de opdrachtgever op 2026-12-11. Tabellen en regels: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §20; rechten: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §20; criteria: [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md) TR-18 e.v. en §13.
+
+**Module en grenzen.** Dezelfde module `training`; eigenaar van de zes tabellen uit §20. Hangt in P3.2 af van Training zelf (de oefeningen uit P3.1, binnen de module) en van Identity (`IdentityService.isActiveStaff` voor `created_by`); raakt geen Files-, CRM- of Scheduling-tabel aan. Routes: `/api/v1/training/plans` en `/api/v1/training/templates` (de bron noemt `/workout-plans`; het modulevoorvoegsel volgt de keuze bij P3.1). Alle routes: `@RequiresModule('training')` en `training.plans.read|write`; de onderneming komt uit de sessie. Alleen personeelssessies; geen klant- en geen platformroute (de klantroutes komen met P3.3). Businesslogica (publiceren, kopiëren, valideren) staat in de API en de database, nooit in de frontend (regel 5).
+
+**Conventies.** Zoals P3.1: cursorpaginering (§4.5; `limit` standaard 25, maximaal 100, `cursor`, `includeTotal`; antwoord `{ items, nextCursor }`; ongeldige cursor 400 `invalid_cursor`), camelCase, UUID's, ISO 8601 UTC, foutvorm §4.4. Lijsten van schema's en templates sorteren op `(name_normalized, id)` (cursor daarvan); de lijst van versies op `versionNo` aflopend met het concept bovenaan (cursor `(draft eerst, versionNo, id)`). Een onbekend object, of een object van een andere onderneming, is 404 `not_found`. Een `planId` of `templateId` in het pad dat niet bij het genoemde `versionId` hoort, is ook 404.
+
+**Representaties.**
+
+- *Schema of template (lijst)*: `id`, `name`, `description`, `status` (`active`, `archived`), `archivedAt`, `currentVersion` (`{ id, versionNo, publishedAt }` of `null`), `hasDraft`, `createdAt`, `updatedAt`.
+- *Schema of template (detail)*: de lijstvelden plus `draftVersion` (`{ id, revision, updatedAt }` of `null`) en `copiedFrom` (de herkomst van de eerste versie: `{ kind: template|plan, id, name, versionNo }` of `null`; de naam is de huidige naam).
+- *Versie (samenvatting)*: `id`, `status` (`draft`, `published`), `versionNo` (`null` bij een concept), `revision`, `changeNote`, `publishedAt`, `publishedBy` (`{ id, displayName }`), `createdAt`, `counts` (`{ days, exercises, sets }`).
+- *Versie (inhoud)*: de samenvatting plus `days`: `[{ id, position, name, notes, exercises: [{ id, position, exerciseId, exerciseName, currentName, exerciseArchived, notes, sets: [{ id, position, targetRepsMin, targetRepsMax, targetDurationSeconds, targetWeightKg, targetRpe, restSeconds }] }] }]`. `exerciseName` is de snapshot (D-142), `currentName` de naam van de oefening nu, `exerciseArchived` markeert een regel die niet gepubliceerd kan worden (D-147). Gewicht is een getal in kilogrammen, RPE een getal 1 tot 10 in stappen van 0,5.
+
+**Endpoints** (`/api/v1/training`). Alles onder `/plans/:planId` bestaat identiek onder `/templates/:templateId`; de verschillen staan onderaan.
+
+| Methode en pad | Recht | Doel |
+|---|---|---|
+| `GET /plans` | read | Lijst. Query: `q` (zoektekst, hoogstens 100 tekens, op genormaliseerde naam), `status` (`active` standaard, `archived`, `all`), `limit`, `cursor`, `includeTotal`. Sortering: naam oplopend. |
+| `POST /plans` | write | Maakt een schema met een leeg concept. Body: `name` (verplicht, 1 tot 120), `description` (hoogstens 2000). 201 met het detail. `Idempotency-Key` optioneel. |
+| `GET /plans/:planId` | read | Detail. Ook gearchiveerde schema's zijn leesbaar. |
+| `PATCH /plans/:planId` | write | Wijzigt `name` en `description` (`null` wist). Toegestaan voor een actief schema; een lege body is 422. |
+| `POST /plans/:planId/archive` | write | Archiveert (regel 7). Een bestaand concept blijft staan, alleen-lezen. Al gearchiveerd: 200 zonder wijziging en zonder tweede auditregel. |
+| `POST /plans/:planId/restore` | write | Zet terug naar `active`. Al actief: 200 zonder wijziging. |
+| `GET /plans/:planId/versions` | read | Lijst van versies (samenvattingen), gepagineerd. |
+| `POST /plans/:planId/versions` | write | Maakt een nieuw concept als kopie van de huidige gepubliceerde versie (of leeg als er nog geen is; `copied_from_version_id` wijst naar de bron). 201 met de versie. 409 `draft_exists` als er al een concept is (de `detail` noemt het `versionId`); 409 `plan_archived`. `Idempotency-Key` optioneel. |
+| `GET /plans/:planId/versions/:versionId` | read | Versie met inhoud. Ook een concept en gearchiveerde schema's. |
+| `PUT /plans/:planId/versions/:versionId/content` | write | **Vervangt de hele inhoud van een concept** (D-146). Body: `expectedRevision` (verplicht), `changeNote` (hoogstens 500, optioneel) en `days` (hoogstens 14; de volgorde in de lijst is de volgorde; per dag `name` 1 tot 80, `notes`, `exercises` (hoogstens 30, `exerciseId`, `notes`, `sets` (hoogstens 20, de velden uit de representatie))). Id's van dagen, oefeningen en sets worden door de server gemaakt; clientid's in de body worden genegeerd. Een lege `days`-lijst is toegestaan (concept in opbouw). 200 met de versie en de nieuwe `revision`. Alles of niets in één transactie. |
+| `POST /plans/:planId/versions/:versionId/publish` | write | Publiceert het concept. Body: `expectedRevision` (verplicht) en `changeNote` (optioneel, overschrijft). 200 met de gepubliceerde versie (nieuw `versionNo`, `currentVersion` van het schema). Is de versie al gepubliceerd: 200 met die versie, zonder wijziging en zonder tweede auditregel. |
+| `DELETE /plans/:planId/versions/:versionId` | write | Gooit een concept weg. 204. Een gepubliceerde versie: 409 `version_published`. |
+| `POST /plans/:planId/save-as-template` | write | Kopieert een gepubliceerde versie (body `versionId`, standaard de huidige) naar een **nieuwe template** met een concept. Body: `name` (standaard de schemanaam), `description` (optioneel). 201 met de template. 409 `no_published_version` als het schema niets gepubliceerd heeft. `Idempotency-Key` optioneel. |
+
+Verschillen voor templates: `/templates/:templateId/...` in plaats van `/plans/:planId/...`; in plaats van `save-as-template` bestaat `POST /templates/:templateId/copy-to-plan` (body `name` (standaard de templatenaam), `description` (optioneel), `versionId` (standaard de huidige gepubliceerde versie); maakt een **nieuw schema** met een concept dat de inhoud kopieert; 201 met het schema; 409 `no_published_version`; `Idempotency-Key` optioneel). `GET /classification` (P3.1) wordt aangevuld met de planlimieten (`maxDays`, `maxExercisesPerDay`, `maxSetsPerExercise`, de lengtegrenzen, bereiken van gewicht, RPE en rust) voor de native apps (D-080).
+
+**Idempotentie.** Optionele `Idempotency-Key` (UUID; §4.9 en [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13.4: zelfde sleutel en inhoud geeft het eerste antwoord zonder tweede effect, andere inhoud 409, bewaartermijn 24 uur) op de aanmaakacties die anders een tweede object geven: `POST /plans`, `POST /templates`, `POST .../versions`, `save-as-template` en `copy-to-plan`. De overige schrijfacties zijn van nature herhaalbaar: `PATCH` met dezelfde inhoud geeft hetzelfde resultaat; `PUT .../content` met een achterhaalde revisie geeft 409 `revision_conflict`, tenzij de inhoud al gelijk is aan de huidige (dan 200 zonder verhoging van de revisie, zodat een herhaalde aanvraag na een netwerkfout niet faalt); `archive`, `restore` en `publish` op iets dat al in die toestand is geven 200 zonder wijziging, `DELETE` van een niet meer bestaand concept is 404.
+
+**Entitlement en recht.** `@RequiresModule('training')` (403 `module_disabled`) en per route `training.plans.read` of `.write`; `PUT .../content`, `publish`, `DELETE` en alle `POST` vragen `write`, alle `GET` vragen `read`.
+
+**Fouten.**
+
+| Status | `code` | Wanneer |
+|---|---|---|
+| 400 | `invalid_cursor` | Cursor onleesbaar of niet van deze lijst. |
+| 401 / 403 | (standaard) / `forbidden`, `module_disabled` | Geen sessie; ontbrekend recht of klantaccount; module uitgeschakeld. |
+| 404 | `not_found` | Schema, template of versie bestaat niet of hoort bij een andere onderneming (niet te onderscheiden). |
+| 409 | `draft_exists` | Er is al een concept voor dit schema of deze template (gelijktijdig aanmaken inbegrepen, SQLSTATE 23505). |
+| 409 | `version_published` | Wijzigen, vervangen of weggooien van een gepubliceerde versie; maak een nieuw concept. |
+| 409 | `revision_conflict` | `expectedRevision` is niet de huidige: het concept is intussen gewijzigd; lees opnieuw. |
+| 409 | `plan_archived` | Wijzigen, een concept maken of publiceren bij een gearchiveerd schema of gearchiveerde template (geldt voor beide); eerst terugzetten. |
+| 409 | `no_published_version` | Kopiëren uit een schema of template zonder gepubliceerde versie (of van een niet gepubliceerde `versionId`). |
+| 409 | `exercise_archived` | Een gearchiveerde oefening toevoegen aan een concept, of publiceren terwijl er gearchiveerde oefeningen in staan; `errors` noemt per regel de positie (`days[i].exercises[j]`) en het `exerciseId`. |
+| 409 | `idempotency_conflict` | Zelfde `Idempotency-Key` met andere inhoud, of een gelijktijdige tweede aanvraag (met `Retry-After`). |
+| 422 | `validation_failed` | Lengte, type of bereik van een veld; een set met herhalingen en tijd tegelijk of met geen van beide; `max < min`; meer dan 14 dagen, 30 oefeningen of 20 sets; lege body. |
+| 422 | `invalid_exercise` | Onbekende oefening, of een oefening van een andere onderneming (hetzelfde antwoord, geen lek). |
+| 422 | `version_incomplete` | Publiceren van een lege versie, een dag zonder oefeningen of een oefening zonder sets; `errors` noemt de plaats. |
+| 429 | `rate_limited` | Algemene limiet (§4.7). |
+
+De databaseconstraints en triggers (onveranderlijkheid, één concept, grenzen, tenantgelijkheid, actieve oefening bij publicatie) zijn het vangnet; de API vertaalt hun foutcodes naar bovenstaande, zodat gelijktijdige aanvragen niet tot een 500 leiden. `publish` en `PUT .../content` nemen hetzelfde slot op de versie (zie DATABASE_DESIGN §20.3), dus een gelijktijdige publicatie en bewerking geven een van beide uitkomsten, nooit een half gepubliceerde versie.
+
+**Events (outbox).** Geen: Training schrijft in P3.2 geen domeinevents en gebruikt Files niet. P3.3 beslist of een publicatie of toewijzing een event krijgt.
+
+**Aansluiting op P3.3.** De toewijzing verwijst naar een `versionId` van een **schema** dat `published` is (nooit naar een template of concept); daarvoor biedt Training intern een leesinterface (bijvoorbeeld `PlanVersionReader.getPublishedVersion(versionId)`) die een gepubliceerde, volledige versie met snapshots teruggeeft. Er is geen route in P3.2 die iets aan een klant toont.
+
+**OpenAPI.** Alle routes en DTO's staan in de specificatie met voorbeelden en foutcodes.

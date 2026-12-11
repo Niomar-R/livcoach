@@ -310,6 +310,23 @@ Acceptatiecriteria:
 | TR-16 | Zonder recht `training.exercises.read` of `.write`, met de module `training` uitgeschakeld, of als klantaccount is de oefeningendatabase niet bereikbaar (403). |
 | TR-17 | Een oefening met een platformrij (`tenant_id` leeg) is voor een onderneming alleen-lezen; P3 levert geen platformrijen (D-137), maar de database bewijst het gedrag in een test. |
 
+Criteria van P3.2 (schema's en templates; ontwerp, zie §13; D-143 tot en met D-148 zijn vastgesteld door de opdrachtgever op 2026-12-11):
+
+| Code | Criterium |
+|---|---|
+| TR-18 | Een trainer kan een schema bouwen met dagen, oefeningen uit de eigen bibliotheek en sets met voorschrift (herhalingen of tijd, gewicht, RPE, rust) en notities, en dat in zijn geheel opslaan als concept. Ongeldig voorschrift (herhalingen en tijd tegelijk of geen van beide, bereik, grenzen van 14 dagen, 30 oefeningen en 20 sets) wordt geweigerd (422). (D-145) |
+| TR-19 | Een concept wordt gepubliceerd; daarbij krijgt het een aaneengesloten versienummer (1, 2, 3). Een lege versie, een dag zonder oefeningen of een oefening zonder sets is niet te publiceren (422). Een gepubliceerde versie is onveranderlijk: geen wijziging, toevoeging of verwijdering van versie, dagen, oefeningen of sets, ook niet buiten de API om (databasetest). (D-146) |
+| TR-20 | Wijzigen van een gepubliceerd schema maakt een nieuw concept als kopie van de huidige versie; er is hoogstens één concept tegelijk (409 `draft_exists`); eerdere versies blijven raadpleegbaar met hun inhoud; een concept kan worden weggegooid, een gepubliceerde versie nooit. (TR-04, D-146) |
+| TR-21 | Een template werkt als een schema (concept, versies, publiceren) en is los van elk schema. Een template kopieert naar een nieuw schema (concept) en een schema naar een nieuwe template; de kopie heeft dezelfde inhoud en nieuwe id's, en een latere wijziging van de bron verandert de kopie niet en omgekeerd. Zonder gepubliceerde versie is er niets te kopiëren (409). (TR-01, D-143) |
+| TR-22 | Een schemaregel bewaart de naam van de oefening op het moment van publiceren. Hernoemen of archiveren van de oefening verandert gepubliceerde versies niet; een nieuw concept toont de nieuwe naam. Een oefening met schemaregels is nooit verwijderbaar. (D-142) |
+| TR-23 | Een gearchiveerde oefening is niet aan een concept toe te voegen (409 `exercise_archived`); in een kopie blijft een bestaande regel staan en is gemarkeerd; publiceren met een gearchiveerde oefening wordt geweigerd tot de regel is vervangen, verwijderd of de oefening is teruggezet. (D-147) |
+| TR-24 | Wijzigingen aan een schema of template raken geen historische trainingen: de inhoud van versie N is vóór en na het publiceren van versie N+1 identiek (hash-controle); in P3.3 verwijzen toewijzing en registratie naar die versie. (D-014; verplichte acceptatietest Training) |
+| TR-25 | Twee trainers die hetzelfde concept bewerken overschrijven elkaar niet stilzwijgend: de tweede krijgt 409 `revision_conflict`. Gelijktijdig publiceren van hetzelfde concept geeft één versie; gelijktijdig een concept aanmaken geeft één concept. (D-146) |
+| TR-26 | Een schema of template wordt gearchiveerd en teruggezet, nooit verwijderd; een gearchiveerd schema is alleen-lezen en komt niet in standaardlijsten; bestaande versies blijven. Namen hoeven niet uniek te zijn. (D-148) |
+| TR-27 | Een trainer van onderneming A kan geen schema, template, versie of regel van onderneming B zien of wijzigen, ook niet met een gemanipuleerde identifier (404), en een oefening van B is niet in een schema van A te gebruiken (422 `invalid_exercise`); zonder tenantcontext levert de database geen rijen (XM-01). |
+| TR-28 | Zonder recht `training.plans.read` of `.write`, met de module `training` uitgeschakeld, of als klantaccount zijn schema's en templates niet bereikbaar (403). Een klant ziet in P3.2 niets; toewijzing en inzage volgen in P3.3. |
+| TR-29 | Het publiceren en kopiëren zijn herhaalbaar: dezelfde aanvraag met dezelfde `Idempotency-Key` maakt geen tweede schema, template of concept; publiceren van een al gepubliceerde versie geeft dezelfde versie zonder tweede auditregel. |
+
 ### 4.4 Voeding
 
 Fase P4, MVP. Rollen: trainer (opstellen, goedkeuren, toewijzen), klant (volgen, voorkeuren voorstellen, dagboek bijhouden).
@@ -675,3 +692,32 @@ Status: gebouwd in P3.1. Criteria TR-09 tot en met TR-17 in §4.3. Datamodel: [D
 | End-to-end (Trainer Web) | Oefening aanmaken, filteren, alternatief koppelen, media uploaden, archiveren en terugzetten; toetsenbord en schermlezer (DESIGN_SYSTEM.md) |
 
 De volledige tenantisolatieset (XM-01 tot en met XM-04) wordt uitgebreid met de oefeningtabellen.
+
+## 13. Ontwerp (P3.2): trainingsschema's en templates
+
+Status: ontwerp, nog niet gebouwd. Criteria TR-18 tot en met TR-29 in §4.3. Datamodel: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §20; API: [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) (Ontwerp P3.2); rechten: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §20. De keuzes D-143 tot en met D-148 zijn vastgesteld door de opdrachtgever op 2026-12-11.
+
+**Omvang.** Alleen de trainer (of eigenaar) bouwt en beheert schema's en templates van de eigen onderneming. P3.2 levert het bouwen, versiebeheer, publiceren en kopiëren; **toewijzen aan een klant, de klantweergave en het registreren van trainingen zijn P3.3**, het scherm "Trainingen" is P3.4. Een schema is daarom in P3.2 werkmateriaal zonder klantverband (D-144): geen klant ziet iets en de gegevens zijn nog niet aan een persoon gekoppeld.
+
+**Gedrag.**
+- *Schema:* een naam, een omschrijving en versies. Een versie bestaat uit trainingsdagen (bijvoorbeeld "Dag 1: bovenlichaam"), per dag oefeningregels uit de eigen oefeningenbibliotheek (P3.1), per oefening sets met voorschrift: herhalingen (vast of een bereik) of tijd, gewicht in kilogrammen, RPE en rust, plus notities per dag en per oefening. Het voorschrift is wat de trainer vraagt; wat de klant werkelijk doet, wordt in P3.3 los daarvan vastgelegd (D-014, TR-08).
+- *Versies:* een versie is eerst een concept, dat vrij te bewerken is en alleen voor de trainers zichtbaar is, en wordt daarna gepubliceerd; vanaf dat moment verandert ze nooit meer. Wijzigen betekent een nieuw concept, gebaseerd op de huidige versie; publiceren geeft het volgende versienummer. Een korte wijzigingsnotitie legt vast wat er veranderd is. Eerdere versies blijven te raadplegen.
+- *Template:* een herbruikbaar schema zonder klant, met dezelfde versies. Een schema ontstaat door een template te kopiëren (de kopie begint als concept); een goed schema is op te slaan als template. Na het kopiëren zijn bron en kopie onafhankelijk.
+- *Oefening in een schema:* de regel onthoudt de naam van de oefening op het moment van publiceren (naamsnapshot, D-142). Een oefening die later hernoemd of gearchiveerd wordt, verandert geen gepubliceerde versie; in een concept of kopie wordt een gearchiveerde oefening gemarkeerd en moet vervangen of verwijderd worden vóór het publiceren (D-147).
+- *Archiveren:* een schema of template verdwijnt uit de standaardlijsten maar wordt nooit verwijderd; terugzetten kan (D-148).
+- *Samen bewerken:* twee personen kunnen niet stilzwijgend elkaars concept overschrijven; de tweede ziet een melding en laadt de nieuwe stand (D-146).
+
+**Trainer Web (P3.4, niet in P3.2).** Het bouwscherm (dagen, oefeningen zoeken, sets invullen, volgorde wijzigen), de versielijst, publiceren met controle op fouten (welke regel is onvolledig of gearchiveerd) en kopiëren komen met P3.4. De webapp bevat geen businesslogica: validatie, grenzen en onveranderlijkheid leven in de API en de database (ontwikkelregel 5).
+
+**Acceptatietests P3.2 (koppeling met §4.3).**
+
+| Test | Criterium |
+|---|---|
+| Unit (domein) | Normalisatie van de naam; validatie van het voorschrift (herhalingen of tijd, bereiken, RPE-stappen); grenzen per versie; vergelijken van inhoud voor `PUT` zonder wijziging (TR-18, TR-19) |
+| Databasetest (`workout-plans.test.ts`) | RLS en grants op alle zes tabellen; samengestelde FK's (oefening, versie, dag); onveranderlijkheid van gepubliceerde versies (ook voor de tabeleigenaar), aaneengesloten versienummers, één concept, `current_version_id` alleen vooruit, geen `TRUNCATE`, snapshot door de trigger, publiceren weigert onvolledig of gearchiveerd, RESTRICT op oefening, inhoudshash van oudere versies ongewijzigd, gelijktijdig publiceren, concept maken en regels toevoegen met twee verbindingen, migratie up/down/up (TR-19 tot en met TR-27) |
+| Integratie (API) | Alle routes onder `/training/plans` en `/training/templates`: bouwen via `PUT .../content`, `revision_conflict`, publiceren en herhaald publiceren, nieuw concept uit de huidige versie, kopiëren in beide richtingen met `Idempotency-Key`, archiveren en terugzetten, alle foutcodes uit het API-ontwerp, 403 zonder recht, bij uitgeschakelde module en voor een klantaccount, 404 voor een object van een andere onderneming, paginering van lijsten en versies (TR-18 tot en met TR-29) |
+| Integratie (historie) | Een versie bouwen, publiceren, wijzigen en opnieuw publiceren: de gelezen inhoud van versie 1 is ongewijzigd, inclusief de naamsnapshot na het hernoemen van de oefening (TR-22, TR-24). In P3.3 uitgebreid met toewijzing en registratie (verplichte acceptatietest Training) |
+| Grensprobe | `platform-boundary.int.test.ts`: geen platformcontroller hangt van Training af; architectuurtest: geen module behalve Training raakt de zes tabellen (D-061) |
+| End-to-end | Niet in P3.2 (geen frontend); de Playwright-rooktest volgt in P3.4 |
+
+De volledige tenantisolatieset (XM-01 tot en met XM-04) wordt uitgebreid met de zes tabellen.
