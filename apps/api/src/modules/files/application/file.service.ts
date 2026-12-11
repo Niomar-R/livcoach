@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AppDatabase, TenantTransaction } from '@livcoach/database';
 import {
   FILE_PURPOSE_POLICIES,
+  maxBytesFor,
   FILE_SCAN_REQUESTED_EVENT,
   FILE_DELETED_EVENT,
   type FilePurpose,
@@ -92,10 +93,11 @@ export function validateUploadRequest(
       `Dit bestandstype is niet toegestaan. Toegestaan: ${policy.allowedMimeTypes.join(', ')}.`,
     );
   }
-  if (sizeBytes > policy.maxBytes) {
+  const maxBytes = maxBytesFor(policy, mimeType);
+  if (sizeBytes > maxBytes) {
     throw new UnprocessableApiException(
       'file_too_large',
-      `Het bestand is te groot (maximaal ${policy.maxBytes.toString()} bytes).`,
+      `Het bestand is te groot (maximaal ${maxBytes.toString()} bytes).`,
     );
   }
   return mimeType;
@@ -206,6 +208,26 @@ export class FileService {
       sizeBytes: file.sizeBytes,
       expiresInSeconds: this.config.storage.uploadUrlTtlSeconds,
     });
+  }
+
+  /**
+   * Ondertekende upload-URL voor een bestand van een andere module dat nog `pending_upload` is (ook bij een
+   * herhaalde, idempotente registratie: telkens een verse URL, nooit een bewaarde). De AANROEPER heeft het recht
+   * al gecontroleerd; hier alleen doel, eigenaar en status.
+   */
+  async presignPendingUpload(
+    tenantId: string,
+    fileId: string,
+    expected: { purpose: FilePurpose; ownerRef: string },
+  ) {
+    const file = await this.db.withTenant(tenantId, (tx) =>
+      tx.fileAsset.findFirst({ where: { id: fileId, tenantId } }),
+    );
+    if (!file || file.purpose !== expected.purpose || file.ownerRef !== expected.ownerRef) {
+      throw new NotFoundApiException();
+    }
+    if (file.status !== 'pending_upload') throw new FileNotAvailableException(file.status);
+    return this.presignUpload(file);
   }
 
   /**

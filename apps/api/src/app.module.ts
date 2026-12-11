@@ -11,6 +11,7 @@ import { PlatformIdentityModule } from './modules/platform-identity/platform-ide
 import { SchedulingModule } from './modules/scheduling/scheduling.module.js';
 import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module.js';
 import { TenantsModule } from './modules/tenants/tenants.module.js';
+import { TrainingModule } from './modules/training/training.module.js';
 
 /**
  * De volgorde telt: de globale guards draaien in registratievolgorde. `IdentityModule` (laag 1 en 2)
@@ -28,6 +29,7 @@ import { TenantsModule } from './modules/tenants/tenants.module.js';
     FilesModule,
     CrmModule,
     SchedulingModule,
+    TrainingModule,
     PrivacyModule,
   ],
   controllers: [HealthController],

@@ -11,7 +11,15 @@ import {
   base32Encode,
   buildStorageKey,
   detectMimeType,
+  EQUIPMENT,
+  EXERCISE_CODE_PATTERN,
+  EXERCISE_LIMITS,
+  EXERCISE_MEDIA_LIMITS,
   FILE_PURPOSE_POLICIES,
+  MUSCLE_GROUPS,
+  isEquipment,
+  isMuscleGroup,
+  normalizeExerciseName,
   imageDimensions,
   imageSizeAllowed,
   generateTotpSecret,
@@ -162,5 +170,59 @@ describe('privacy: termijnen en naambevestiging', () => {
     expect(fullNameMatches('Jan', 'Jan', 'de Vries')).toBe(false);
     expect(fullNameMatches('Jan de Vri', 'Jan', 'de Vries')).toBe(false);
     expect(fullNameMatches('', 'Jan', 'de Vries')).toBe(false);
+  });
+});
+
+describe('MP4 en oefeningmedia (D-140)', () => {
+  const ftyp = (brand: string) =>
+    Uint8Array.from([0, 0, 0, 0x20, ...new TextEncoder().encode(`ftyp${brand}`), 0, 0, 0, 0]);
+
+  it('herkent MP4 aan de ftyp-box met een bekend merk', () => {
+    expect(detectMimeType(ftyp('isom'))).toBe('video/mp4');
+    expect(detectMimeType(ftyp('mp42'))).toBe('video/mp4');
+  });
+
+  it('weigert QuickTime, HEIC en een afgekapte kop', () => {
+    expect(detectMimeType(ftyp('qt  '))).toBeNull();
+    expect(detectMimeType(ftyp('heic'))).toBeNull();
+    expect(detectMimeType(Uint8Array.from([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70]))).toBeNull();
+  });
+
+  it('het doel exercise_media staat toe: PNG, JPEG, WebP en MP4, niet meer dan 100 MiB', () => {
+    const p = FILE_PURPOSE_POLICIES.exercise_media;
+    expect(p.ownerModule).toBe('training');
+    expect([...p.allowedMimeTypes].sort()).toEqual([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'video/mp4',
+    ]);
+    expect(p.maxBytes).toBe(100 * 1024 * 1024);
+    expect(EXERCISE_MEDIA_LIMITS.image.maxBytes).toBe(10 * 1024 * 1024);
+    expect(EXERCISE_MEDIA_LIMITS.maxPerExercise).toBe(10);
+  });
+});
+
+describe('oefeningen: codelijsten en naam (D-139, D-142)', () => {
+  it('elke code voldoet aan het formaat dat de database afdwingt, zonder dubbelen', () => {
+    for (const list of [MUSCLE_GROUPS, EQUIPMENT]) {
+      expect(new Set(list).size).toBe(list.length);
+      for (const code of list) expect(EXERCISE_CODE_PATTERN.test(code), code).toBe(true);
+    }
+  });
+
+  it('kent geldige codes en weigert onbekende of verkeerd gespelde', () => {
+    expect(isMuscleGroup('quadriceps')).toBe(true);
+    expect(isMuscleGroup('Quadriceps')).toBe(false);
+    expect(isMuscleGroup('wings')).toBe(false);
+    expect(isMuscleGroup(3)).toBe(false);
+    expect(isEquipment('barbell')).toBe(true);
+    expect(isEquipment('jetpack')).toBe(false);
+  });
+
+  it('normaliseert de naam: trimmen, een spatie, kleine letters', () => {
+    expect(normalizeExerciseName('  Bench   Press	')).toBe('bench press');
+    expect(normalizeExerciseName('SQUAT')).toBe(normalizeExerciseName('squat'));
+    expect(EXERCISE_LIMITS.maxAlternatives).toBe(10);
   });
 });

@@ -37,6 +37,8 @@ const P23_STAFF = [
   'scheduling.appointments.write',
 ];
 const P23_SELF = ['crm.self.packages', 'scheduling.self.appointments'];
+// P3.1: oefeningendatabase (module Training); standaard voor owner en trainer.
+const P31_STAFF = ['training.exercises.read', 'training.exercises.write'];
 // P2.5: Privacy; standaard alleen voor de rol owner.
 const P25_OWNER_ONLY = ['privacy.deletion.request', 'privacy.export.request'];
 const PERMISSIONS_CURRENT = [
@@ -45,6 +47,7 @@ const PERMISSIONS_CURRENT = [
   ...CRM_SELF,
   ...P23_STAFF,
   ...P23_SELF,
+  ...P31_STAFF,
   ...P25_OWNER_ONLY,
   'files.files.read',
   'files.files.read_all',
@@ -156,7 +159,7 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
             .map((r) => r.permission.code)
             .sort();
         expect(of('owner')).toEqual(PERMISSIONS_CURRENT);
-        expect(of('trainer')).toEqual([...CRM_STAFF, ...P23_STAFF].sort());
+        expect(of('trainer')).toEqual([...CRM_STAFF, ...P23_STAFF, ...P31_STAFF].sort());
         expect(of('client')).toEqual([...CRM_SELF, ...P23_SELF].sort());
       }
     });
@@ -168,6 +171,7 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
         PERMISSIONS_CURRENT.length +
           CRM_STAFF.length +
           P23_STAFF.length +
+          P31_STAFF.length +
           CRM_SELF.length +
           P23_SELF.length,
       );
@@ -219,8 +223,8 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
       const db = await createScratchDatabase(false);
       try {
         runMigrateDeploy(db.urls.migrate);
-        const reverted = await migrateDown(db.urls.migrate, 14);
-        expect(reverted).toHaveLength(14);
+        const reverted = await migrateDown(db.urls.migrate, 16);
+        expect(reverted).toHaveLength(16);
         const o = new pg.Client({ connectionString: db.urls.migrate });
         await o.connect();
         try {
@@ -235,6 +239,7 @@ describe('autorisatie, abonnementen en idempotentie op databaseniveau', () => {
               PERMISSIONS_CURRENT.length +
                 CRM_STAFF.length +
                 P23_STAFF.length +
+                P31_STAFF.length +
                 CRM_SELF.length +
                 P23_SELF.length,
             );

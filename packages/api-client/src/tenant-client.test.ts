@@ -160,8 +160,57 @@ describe('TenantClient', () => {
     expect(error.details).toEqual({ field: 'startsAt' });
   });
 
+  it('training: pad, methode, codering, query en Idempotency-Key', async () => {
+    const { client, calls } = setup();
+    await client.listExercises({
+      q: 'bank',
+      muscleGroup: 'chest,triceps',
+      status: 'all',
+      limit: 5,
+    });
+    await client.createExercise({ name: 'Bankdrukken', equipment: ['barbell'] }, 'k1');
+    await client.getExercise('e/1');
+    await client.updateExercise('e1', { instructions: null });
+    await client.archiveExercise('e1');
+    await client.restoreExercise('e1');
+    await client.replaceExerciseAlternatives('e1', [
+      { alternativeExerciseId: 'e2', note: 'schouder' },
+    ]);
+    await client.registerExerciseMedia(
+      'e1',
+      { filename: 'a.mp4', contentType: 'video/mp4', sizeBytes: 10 },
+      'k2',
+    );
+    await client.completeExerciseMedia('e1', 'm 1');
+    await client.updateExerciseMedia('e1', 'm1', { position: 2 });
+    await client.exerciseMediaDownloadUrl('e1', 'm1');
+    await client.deleteExerciseMedia('e1', 'm1');
+    await client.trainingClassification();
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      'GET /api/v1/training/exercises?q=bank&muscleGroup=chest%2Ctriceps&status=all&limit=5',
+      'POST /api/v1/training/exercises',
+      'GET /api/v1/training/exercises/e%2F1',
+      'PATCH /api/v1/training/exercises/e1',
+      'POST /api/v1/training/exercises/e1/archive',
+      'POST /api/v1/training/exercises/e1/restore',
+      'PUT /api/v1/training/exercises/e1/alternatives',
+      'POST /api/v1/training/exercises/e1/media',
+      'POST /api/v1/training/exercises/e1/media/m%201/complete',
+      'PATCH /api/v1/training/exercises/e1/media/m1',
+      'POST /api/v1/training/exercises/e1/media/m1/download-url',
+      'DELETE /api/v1/training/exercises/e1/media/m1',
+      'GET /api/v1/training/classification',
+    ]);
+    expect(calls[1]?.headers['Idempotency-Key']).toBe('k1');
+    expect(calls[7]?.headers['Idempotency-Key']).toBe('k2');
+    expect(calls[3]?.body).toBe('{"instructions":null}');
+    expect(calls[6]?.body).toBe('{"items":[{"alternativeExerciseId":"e2","note":"schouder"}]}');
+    expect(calls[4]?.headers['Idempotency-Key']).toBeUndefined();
+  });
+
   it('de operatielijst is uniek en bevat elk gebruikt pad', () => {
     expect(new Set(TENANT_API_OPERATIONS).size).toBe(TENANT_API_OPERATIONS.length);
     expect(TENANT_API_OPERATIONS).toContain('GET /api/v1/tenant/access');
+    expect(TENANT_API_OPERATIONS.filter((o) => o.includes('/api/v1/training/'))).toHaveLength(14);
   });
 });

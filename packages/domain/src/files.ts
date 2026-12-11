@@ -29,6 +29,7 @@ export const FILE_PURPOSES = [
   'document',
   'client_document',
   'privacy_export',
+  'exercise_media',
 ] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
@@ -42,10 +43,12 @@ export interface ImageLimits {
 export interface FilePurposePolicy {
   purpose: FilePurpose;
   /** Module die het bestand bezit (kolom `owner_module`). */
-  ownerModule: 'tenants' | 'files' | 'crm' | 'privacy';
+  ownerModule: 'tenants' | 'files' | 'crm' | 'privacy' | 'training';
   /** Toegestane, daadwerkelijk gedetecteerde typen (magic bytes). Verder niets. */
   allowedMimeTypes: readonly string[];
   maxBytes: number;
+  /** Strengere grens per gedetecteerd type, als dat lager is dan `maxBytes` (oefeningmedia: afbeelding 10 MiB). */
+  maxBytesByMime?: Readonly<Record<string, number>>;
   /** Alleen voor afbeeldingen die als branding worden getoond. */
   image?: ImageLimits;
 }
@@ -86,7 +89,32 @@ export const FILE_PURPOSE_POLICIES: Readonly<Record<FilePurpose, FilePurposePoli
     allowedMimeTypes: ['application/zip'],
     maxBytes: 100 * MIB,
   },
+  // Mediabestand bij een oefening (Training, P3.1, D-140): afbeeldingen en korte video's (MP4); `owner_ref` is de
+  // oefening. Alleen bereikbaar via de Training-routes, nooit via de algemene Files-endpoints. De grens per
+  // type staat in `maxBytesByMime` (afbeelding 10 MiB); `maxBytes` (video 100 MiB) geldt voor de rest.
+  exercise_media: {
+    purpose: 'exercise_media',
+    ownerModule: 'training',
+    allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'video/mp4'],
+    maxBytes: 100 * MIB,
+    maxBytesByMime: { 'image/png': 10 * MIB, 'image/jpeg': 10 * MIB, 'image/webp': 10 * MIB },
+  },
 };
+
+/** Maximale grootte voor een bestand van dit doel met dit (gedetecteerde) type: de enige bron voor API en worker. */
+export function maxBytesFor(policy: FilePurposePolicy, mimeType: string): number {
+  return policy.maxBytesByMime?.[mimeType] ?? policy.maxBytes;
+}
+
+/** Grenzen van oefeningmedia per soort (D-140). */
+export const EXERCISE_MEDIA_LIMITS = {
+  image: {
+    mimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
+    maxBytes: FILE_PURPOSE_POLICIES.exercise_media.maxBytesByMime?.['image/png'] ?? 10 * MIB,
+  },
+  video: { mimeTypes: ['video/mp4'], maxBytes: 100 * MIB },
+  maxPerExercise: 10,
+} as const;
 
 export function isFilePurpose(value: unknown): value is FilePurpose {
   return typeof value === 'string' && (FILE_PURPOSES as readonly string[]).includes(value);
@@ -121,6 +149,20 @@ const startsWith = (bytes: Uint8Array, signature: readonly number[], offset = 0)
 
 const ascii = (text: string): number[] => [...text].map((c) => c.charCodeAt(0));
 
+const MP4_BRANDS: ReadonlySet<string> = new Set([
+  'isom',
+  'iso2',
+  'iso4',
+  'iso5',
+  'iso6',
+  'mp41',
+  'mp42',
+  'avc1',
+  'dash',
+  'MSNV',
+  'M4V ',
+]);
+
 /**
  * Bepaalt het werkelijke type uit de eerste bytes (magic bytes), los van extensie of opgegeven type.
  * Kent alleen de typen die ergens in `FILE_PURPOSE_POLICIES` voorkomen; al het andere is `null`.
@@ -130,6 +172,11 @@ export function detectMimeType(head: Uint8Array): string | null {
   if (startsWith(head, [0xff, 0xd8, 0xff])) return 'image/jpeg';
   if (startsWith(head, ascii('RIFF')) && startsWith(head, ascii('WEBP'), 8)) return 'image/webp';
   if (startsWith(head, ascii('%PDF-'))) return 'application/pdf';
+  // MP4: een `ftyp`-box op byte 4 met een bekend merk (D-140). QuickTime, HEIC en audio-only merken vallen af.
+  if (startsWith(head, ascii('ftyp'), 4) && head.length >= 12) {
+    const brand = String.fromCharCode(...head.subarray(8, 12));
+    if (MP4_BRANDS.has(brand)) return 'video/mp4';
+  }
   return null;
 }
 

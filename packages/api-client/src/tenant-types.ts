@@ -484,3 +484,130 @@ export interface ListPrivacyJobsQuery {
   cursor?: string;
   clientId?: string;
 }
+
+// --- training: oefeningendatabase (P3.1) ---------------------------------------------------------
+
+export type ExerciseStatus = 'active' | 'archived';
+export type ExerciseMuscleRole = 'primary' | 'secondary';
+
+export interface ExerciseMuscleGroup {
+  muscleGroup: string;
+  role: ExerciseMuscleRole;
+}
+
+export interface Exercise {
+  id: string;
+  name: string;
+  instructions: string | null;
+  status: ExerciseStatus;
+  archivedAt: string | null;
+  /** `platform` is voorbehouden aan een latere basisset (D-137); in P3 altijd `tenant`. */
+  scope: 'tenant' | 'platform';
+  muscleGroups: ExerciseMuscleGroup[];
+  equipment: string[];
+  mediaCount: number;
+  alternativesCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExerciseMedia {
+  id: string;
+  kind: 'image' | 'video';
+  caption: string | null;
+  position: number;
+  contentType: string;
+  sizeBytes: number;
+  /** Status van het bestand: `pending_upload`, `scanning`, `available` of `rejected`. */
+  status: string;
+  /** Alleen bij `rejected`: de scanuitkomst, nooit een virusnaam. */
+  rejectionReason?: string;
+}
+
+export interface ExerciseAlternative {
+  alternativeExerciseId: string;
+  name: string;
+  status: ExerciseStatus;
+  position: number;
+  note: string | null;
+}
+
+export interface ExerciseDetail extends Exercise {
+  media: ExerciseMedia[];
+  alternatives: ExerciseAlternative[];
+}
+
+export interface ExerciseMuscleGroupInput {
+  muscleGroup: string;
+  role?: ExerciseMuscleRole;
+}
+
+export interface CreateExerciseInput {
+  name: string;
+  instructions?: string;
+  muscleGroups?: ExerciseMuscleGroupInput[];
+  equipment?: string[];
+}
+
+export interface UpdateExerciseInput {
+  name?: string;
+  /** `null` wist de instructies. */
+  instructions?: string | null;
+  /** Aanwezig betekent: vervang de hele set. */
+  muscleGroups?: ExerciseMuscleGroupInput[];
+  /** Aanwezig betekent: vervang de hele set. */
+  equipment?: string[];
+}
+
+export interface ListExercisesQuery {
+  q?: string;
+  /** Kommagescheiden codes; binnen één parameter geldt "een van". */
+  muscleGroup?: string;
+  equipment?: string;
+  status?: 'active' | 'archived' | 'all';
+  limit?: number;
+  cursor?: string;
+  includeTotal?: boolean;
+}
+
+export interface ExerciseAlternativeInput {
+  alternativeExerciseId: string;
+  note?: string | null;
+}
+
+export interface RegisterExerciseMediaInput {
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  caption?: string;
+}
+
+export interface UpdateExerciseMediaInput {
+  caption?: string | null;
+  position?: number;
+}
+
+export interface ExerciseMediaUpload {
+  media: ExerciseMedia;
+  upload: UploadTarget;
+}
+
+export interface TrainingClassification {
+  muscleGroups: string[];
+  muscleRoles: ExerciseMuscleRole[];
+  equipment: string[];
+  media: {
+    image: { contentTypes: string[]; maxBytes: number };
+    video: { contentTypes: string[]; maxBytes: number };
+    maxPerExercise: number;
+    captionMaxLength: number;
+  };
+  limits: {
+    nameMaxLength: number;
+    instructionsMaxLength: number;
+    maxMuscleGroups: number;
+    maxEquipment: number;
+    maxAlternatives: number;
+    alternativeNoteMaxLength: number;
+  };
+}

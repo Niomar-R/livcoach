@@ -425,13 +425,13 @@ Module `privacy` (`apps/api/src/modules/privacy`): `ExportService` en `ExportRun
 
 ## Ontwerp (P3.1): Training, oefeningendatabase
 
-Status: ontwerp, nog niet gebouwd. Tabellen en regels: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19; rechten: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §19; criteria: [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md) TR-09 e.v.
+Status: gebouwd in P3.1. Tabellen en regels: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19; rechten: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §19; criteria: [FUNCTIONAL_DESIGN.md](FUNCTIONAL_DESIGN.md) TR-09 e.v.
 
 **Module en grenzen.** Module `training` (`apps/api/src/modules/training`, module key `training`); in P3.1 eigenaar van de vijf oefeningtabellen. Hangt af van Files (`FileService`, alleen via de publieke interface) en Identity (`IdentityService.isActiveStaff` voor `created_by`); raakt `file_assets` niet rechtstreeks aan. De resourcegroep `exercises` uit §4.1 krijgt, net als `crm/` en `scheduling/`, het modulevoorvoegsel: `/api/v1/training/exercises` (zo is elke route aan precies één module gebonden). Alle routes: `@RequiresModule('training')` en een recht uit `training.exercises.read|write`; de onderneming komt uit de sessie. Alleen personeelssessies (trainer, eigenaar); geen klant- en geen platformroute in P3.1.
 
 **Conventies.** Cursorpaginering (§4.5): `limit` (standaard 25, maximaal 100), `cursor` (base64url van `(name_normalized, id)`; een ongeldige cursor is 400 `invalid_cursor`), antwoord `{ items, nextCursor }`, `includeTotal=true` voegt `total` toe. Veldnamen in camelCase, identifiers UUID, tijden ISO 8601 UTC. Foutvorm volgens §4.4 (`code`, `title`, `detail`, per veld `errors`). Een onbekende oefening, of een oefening van een andere onderneming, is 404 `not_found`.
 
-**Idempotentie.** `POST /training/exercises` en `POST .../media` accepteren een optionele `Idempotency-Key` (UUID; §4.9 en [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13.4: zelfde sleutel en inhoud geeft het eerste antwoord zonder tweede effect, zelfde sleutel met andere inhoud 409, bewaartermijn 24 uur). De overige schrijfacties zijn van nature herhaalbaar: `PATCH` en `PUT` met dezelfde inhoud geven hetzelfde resultaat, `archive` en `restore` op een oefening die al in die toestand is geven 200 zonder wijziging en zonder tweede auditregel, `DELETE` van een niet meer bestaande mediaregel is 404.
+**Idempotentie.** `POST /training/exercises` en `POST .../media` accepteren een optionele `Idempotency-Key` (UUID; §4.9 en [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §13.4: zelfde sleutel en inhoud geeft het eerste antwoord zonder tweede effect, zelfde sleutel met andere inhoud 409, bewaartermijn 24 uur). De overige schrijfacties zijn van nature herhaalbaar: `PATCH` en `PUT` met dezelfde inhoud geven hetzelfde resultaat, `archive` en `restore` op een oefening die al in die toestand is geven 200 zonder wijziging en zonder tweede auditregel, `DELETE` van een niet meer bestaande mediaregel is 404. Bij `POST .../media` bewaart de sleutel alleen de mediaregel: de ondertekende upload-URL wordt na de commit gemaakt, ook bij een herhaling (telkens een verse URL, nooit in `idempotency_keys`; SECURITY_PRIVACY.md §6).
 
 **Representaties.**
 
@@ -465,6 +465,7 @@ Status: ontwerp, nog niet gebouwd. Tabellen en regels: [DATABASE_DESIGN.md](DATA
 | 400 | `invalid_cursor` | Cursor onleesbaar of niet van deze lijst. |
 | 401 / 403 | (standaard) / `forbidden`, `module_disabled` | Geen sessie; ontbrekend recht of klantaccount; module uitgeschakeld voor de onderneming. |
 | 404 | `not_found` | Oefening, mediaregel of bestand bestaat niet, of hoort bij een andere onderneming (niet te onderscheiden). |
+| 404 | `not_found` | Ook een schrijfactie (wijzigen, archiveren, terugzetten) op een platformrij (`tenant_id` leeg): voor een onderneming is die alleen-lezen en dus een onbekende oefening. |
 | 409 | `exercise_name_taken` | Een actieve oefening met dezelfde genormaliseerde naam bestaat al (aanmaken, hernoemen, terugzetten). |
 | 409 | `exercise_archived` | Wijzigen van een gearchiveerde oefening of van haar media, spiergroepen, materiaal of alternatieven; eerst terugzetten. |
 | 409 | `file_not_available` | Download-URL voor een bestand dat nog niet `available` is. |
@@ -473,7 +474,7 @@ Status: ontwerp, nog niet gebouwd. Tabellen en regels: [DATABASE_DESIGN.md](DATA
 | 422 | `invalid_classification` | Onbekende code voor `muscleGroup` of `equipment`. |
 | 422 | `invalid_alternative` | Zelfverwijzing, gearchiveerd of onbekend alternatief (ook als het bij een andere onderneming hoort: hetzelfde antwoord, geen lek), dubbele regel of meer dan 10. |
 | 422 | `file_type_not_allowed`, `file_too_large` | Mediabestand buiten de lijst voor het doel `exercise_media` (D-140). |
-| 422 | `media_limit_reached` | Meer dan 10 mediaregels bij één oefening. |
+| 422 | `media_limit_reached` | Meer dan 10 mediaregels bij één oefening. Een regel met een afgewezen of nooit afgeronde upload telt mee tot de trainer hem verwijdert. |
 | 429 | `rate_limited` | Algemene limiet (§4.7). |
 
 De databaseconstraints (naam, 10-grens, tenantgelijkheid) zijn het vangnet; de API vertaalt hun SQLSTATE naar bovenstaande codes, zodat gelijktijdige aanvragen niet tot een 500 leiden.

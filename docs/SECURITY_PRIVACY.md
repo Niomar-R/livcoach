@@ -202,7 +202,7 @@ Verder:
 
 ## 15. Ontwerp (P3.1): oefeningendatabase
 
-Status: ontwerp, nog niet gebouwd.
+Status: gebouwd in P3.1.
 
 **Persoonsgegevens van klanten: geen.** De tabellen `exercises`, `exercise_media`, `exercise_muscle_groups`, `exercise_equipment` en `exercise_alternatives` bevatten uitsluitend bibliotheekinhoud van de onderneming (naam, instructies, classificatie, media) en verwijzen nergens naar `clients` of een klantaccount. Een gemengde tabel bevat per regel nooit persoonsgegevens (D-065, [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §3.4). Daarom:
 

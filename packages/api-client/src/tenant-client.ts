@@ -12,6 +12,7 @@ import type {
   Consent,
   ConsentDefinition,
   CreateAppointmentInput,
+  CreateExerciseInput,
   CreateClientInput,
   CreateDocumentInput,
   CreatePackageInput,
@@ -26,7 +27,15 @@ import type {
   IntakeSummary,
   InvitationPreview,
   LinkPackageInput,
+  ExerciseAlternative,
+  ExerciseAlternativeInput,
+  ExerciseDetail,
+  ExerciseMedia,
+  ExerciseMediaUpload,
+  Exercise,
   ListAppointmentsQuery,
+  ListExercisesQuery,
+  RegisterExerciseMediaInput,
   ListClientsQuery,
   ListPrivacyJobsQuery,
   ListUsersQuery,
@@ -45,7 +54,10 @@ import type {
   TenantLookup,
   TenantMe,
   TenantModuleStatus,
+  TrainingClassification,
   UpdateAppointmentInput,
+  UpdateExerciseInput,
+  UpdateExerciseMediaInput,
   UpdateClientInput,
   UpdateClientPackageInput,
   UpdateGoalInput,
@@ -513,6 +525,106 @@ export class TenantClient extends CookieTransport {
     return this.request('POST', `/api/v1/scheduling/appointments/${enc(id)}/complete`, {
       body: {},
     });
+  }
+
+  // --- training: oefeningendatabase (P3.1) ----------------------------------------------------
+
+  /** Toegestane codes voor spiergroep en materiaal, mediagrenzen en limieten (D-139, D-140). */
+  trainingClassification(): Promise<TrainingClassification> {
+    return this.request('GET', '/api/v1/training/classification');
+  }
+
+  listExercises(query: ListExercisesQuery = {}): Promise<Page<Exercise>> {
+    return this.request('GET', '/api/v1/training/exercises', { query: { ...query } });
+  }
+
+  createExercise(input: CreateExerciseInput, idempotencyKey?: string): Promise<ExerciseDetail> {
+    return this.request('POST', '/api/v1/training/exercises', {
+      body: input,
+      ...withIdem(idempotencyKey),
+    });
+  }
+
+  getExercise(exerciseId: string): Promise<ExerciseDetail> {
+    return this.request('GET', `/api/v1/training/exercises/${enc(exerciseId)}`);
+  }
+
+  updateExercise(exerciseId: string, input: UpdateExerciseInput): Promise<ExerciseDetail> {
+    return this.request('PATCH', `/api/v1/training/exercises/${enc(exerciseId)}`, { body: input });
+  }
+
+  archiveExercise(exerciseId: string): Promise<ExerciseDetail> {
+    return this.request('POST', `/api/v1/training/exercises/${enc(exerciseId)}/archive`, {
+      body: {},
+    });
+  }
+
+  restoreExercise(exerciseId: string): Promise<ExerciseDetail> {
+    return this.request('POST', `/api/v1/training/exercises/${enc(exerciseId)}/restore`, {
+      body: {},
+    });
+  }
+
+  listExerciseAlternatives(exerciseId: string): Promise<{ items: ExerciseAlternative[] }> {
+    return this.request('GET', `/api/v1/training/exercises/${enc(exerciseId)}/alternatives`);
+  }
+
+  /** Vervangt de lijst (hoogstens 10; de volgorde is de positie). */
+  replaceExerciseAlternatives(
+    exerciseId: string,
+    items: ExerciseAlternativeInput[],
+  ): Promise<{ items: ExerciseAlternative[] }> {
+    return this.request('PUT', `/api/v1/training/exercises/${enc(exerciseId)}/alternatives`, {
+      body: { items },
+    });
+  }
+
+  /** Registreert een mediabestand en geeft de upload-URL; daarna `completeExerciseMedia`. */
+  registerExerciseMedia(
+    exerciseId: string,
+    input: RegisterExerciseMediaInput,
+    idempotencyKey?: string,
+  ): Promise<ExerciseMediaUpload> {
+    return this.request('POST', `/api/v1/training/exercises/${enc(exerciseId)}/media`, {
+      body: input,
+      ...withIdem(idempotencyKey),
+    });
+  }
+
+  completeExerciseMedia(exerciseId: string, mediaId: string): Promise<ExerciseMedia> {
+    return this.request(
+      'POST',
+      `/api/v1/training/exercises/${enc(exerciseId)}/media/${enc(mediaId)}/complete`,
+      { body: {} },
+    );
+  }
+
+  updateExerciseMedia(
+    exerciseId: string,
+    mediaId: string,
+    input: UpdateExerciseMediaInput,
+  ): Promise<ExerciseMedia> {
+    return this.request(
+      'PATCH',
+      `/api/v1/training/exercises/${enc(exerciseId)}/media/${enc(mediaId)}`,
+      { body: input },
+    );
+  }
+
+  deleteExerciseMedia(exerciseId: string, mediaId: string): Promise<void> {
+    return this.request(
+      'DELETE',
+      `/api/v1/training/exercises/${enc(exerciseId)}/media/${enc(mediaId)}`,
+    );
+  }
+
+  /** Ondertekende GET van minuten; 409 `file_not_available` zolang het bestand niet `available` is. */
+  exerciseMediaDownloadUrl(exerciseId: string, mediaId: string): Promise<DownloadUrl> {
+    return this.request(
+      'POST',
+      `/api/v1/training/exercises/${enc(exerciseId)}/media/${enc(mediaId)}/download-url`,
+      { body: {} },
+    );
   }
 
   // --- privacy (P2.5): export en verwijdering van klantgegevens -------------------------------

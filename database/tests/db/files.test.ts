@@ -684,11 +684,13 @@ describe('Files: tenantisolatie, levenscyclus en logo-koppeling op databasenivea
   });
 
   describe('migratie: rollback van de Files-migraties en herhalen', () => {
-    it('down van de twaalf migraties herstelt de oude lookup-functies; daarna weer up', async () => {
+    it('down van de veertien migraties herstelt de oude lookup-functies; daarna weer up', async () => {
       const db = await createScratchDatabase();
       try {
-        const reverted = await migrateDown(db.urls.migrate, 12);
+        const reverted = await migrateDown(db.urls.migrate, 14);
         expect(reverted).toEqual([
+          '20261210120100_exercises_permissions',
+          '20261210120000_exercises',
           '20261210090000_appointments_trainer_overlap',
           '20261208140100_privacy_permissions',
           '20261208140000_privacy',

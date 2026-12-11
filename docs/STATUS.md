@@ -18,7 +18,7 @@ Fases P0, P1 en P2 zijn gebouwd, gecommit en groen in CI (laatste groene commit:
 
 Wat werkt: een onderneming wordt in de Control Plane aangemaakt, de eigenaar logt in op het eigen subdomein, beheert klanten, documenten, pakketten en afspraken, nodigt medewerkers en klanten uit, en kan klantgegevens exporteren en wissen. Tenantisolatie is afgedwongen met RLS (FORCE) en getest op API- en databaseniveau.
 
-Migraties (alle gecommit, nooit wijzigen; nieuwe migraties alleen met een latere timestamp): laatste is `20261210090000_appointments_trainer_overlap`.
+Migraties (alle gecommit, nooit wijzigen; nieuwe migraties alleen met een latere timestamp): laatste is `20261210120100_exercises_permissions` (P3.1).
 
 ## 2. Volgende stap: P3 Trainingsmodule
 
@@ -26,7 +26,7 @@ Zie [ROADMAP.md](ROADMAP.md) §3 P3 voor taken en acceptatietests. Voorgestelde 
 
 | Plak | Inhoud |
 |---|---|
-| P3.1 | Oefeningendatabase: `exercises`, `exercise_media` (via Files), `exercise_muscle_groups`, `exercise_equipment`, `exercise_alternatives`. Eerst vaststellen: alleen eigen oefeningen per onderneming, of ook een globale bibliotheek van het platform. |
+| P3.1 | Oefeningendatabase: `exercises`, `exercise_media` (via Files), `exercise_muscle_groups`, `exercise_equipment`, `exercise_alternatives`. **Gebouwd (database, API `/api/v1/training`, api-client en tests).** Ontwerp: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19. De Trainer Web-schermen horen bij P3.4. |
 | P3.2 | Schema's en templates: `workout_templates`, `workout_plans`, `workout_plan_versions`, `workout_days`, `workout_exercises`, `workout_sets`; een gepubliceerde versie is onveranderlijk. |
 | P3.3 | Toewijzing en registratie: `assigned_workout_plans`, `workout_sessions`, `workout_set_logs`; toewijzing zonder terugwerkende kracht, idempotente inzending (client-id plus Idempotency-Key), synchronisatie op API-niveau. Privacy-poort voor export en wissen aansluiten (D-124). |
 | P3.4 | Trainer Web: Trainingen (oefeningen, schema's, toewijzen, registraties bekijken), plus Playwright-rooktest. |

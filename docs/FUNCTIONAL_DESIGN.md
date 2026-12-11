@@ -304,7 +304,7 @@ Acceptatiecriteria:
 | TR-10 | De oefeningenlijst is te doorzoeken op naam en te filteren op spiergroep en materiaal, en is gepagineerd; gearchiveerde oefeningen staan er standaard niet in. |
 | TR-11 | Twee actieve oefeningen van dezelfde onderneming hebben niet dezelfde naam (hoofdletterongevoelig); een andere onderneming mag dezelfde naam gebruiken. |
 | TR-12 | Een trainer kan per oefening alternatieven vastleggen (hoogstens 10, in volgorde). Een alternatief is een andere, actieve oefening van dezelfde onderneming; een oefening kan niet haar eigen alternatief zijn en een alternatief van een andere onderneming is niet mogelijk. |
-| TR-13 | Een trainer kan afbeeldingen en korte video's bij een oefening plaatsen (hoogstens 10). Een bestand is pas zichtbaar na de virusscan; een afgekeurd bestand wordt niet getoond en geeft een duidelijke reden. Media zijn alleen via een geautoriseerde aanvraag met een ondertekende URL bereikbaar. |
+| TR-13 | Een trainer kan afbeeldingen en korte video's bij een oefening plaatsen (hoogstens 10). Een bestand is pas zichtbaar na de virusscan; een afgekeurd bestand wordt niet getoond en geeft een duidelijke reden. Media zijn alleen via een geautoriseerde aanvraag met een ondertekende URL bereikbaar. Een mediaregel met een afgewezen of nooit afgeronde upload telt mee voor de grens van 10 tot de trainer hem verwijdert. |
 | TR-14 | Een gearchiveerde oefening is alleen-lezen (ook media, spiergroepen, materiaal en alternatieven), komt niet in standaardlijsten en wordt niet meer aangeboden als alternatief; terugzetten maakt haar weer bewerkbaar. |
 | TR-15 | Een trainer van onderneming A kan geen oefening, mediabestand of alternatief van onderneming B zien of wijzigen, ook niet met een gemanipuleerde identifier (404); zonder tenantcontext levert de database geen rijen (zie XM-01). |
 | TR-16 | Zonder recht `training.exercises.read` of `.write`, met de module `training` uitgeschakeld, of als klantaccount is de oefeningendatabase niet bereikbaar (403). |
@@ -651,7 +651,7 @@ Niet geautomatiseerd getest: visuele controle van de responsiviteit en een scree
 
 ## 12. Ontwerp (P3.1): oefeningendatabase
 
-Status: ontwerp, nog niet gebouwd. Criteria TR-09 tot en met TR-17 in §4.3. Datamodel: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19; API: [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) (Ontwerp P3.1); rechten: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §19.
+Status: gebouwd in P3.1. Criteria TR-09 tot en met TR-17 in §4.3. Datamodel: [DATABASE_DESIGN.md](DATABASE_DESIGN.md) §19; API: [SAAS_ARCHITECTURE.md](SAAS_ARCHITECTURE.md) (Ontwerp P3.1); rechten: [IDENTITY_ACCESS.md](IDENTITY_ACCESS.md) §19.
 
 **Omvang.** Alleen de trainer (of eigenaar) beheert de bibliotheek van de eigen onderneming; er is geen platformbasisset en geen beheer daarvan in de Control Plane (D-137), dus een nieuwe onderneming begint met een lege bibliotheek. De klant heeft in P3.1 geen toegang; in P3.3 ziet de klant een oefening als onderdeel van het eigen toegewezen schema en kiest alleen uit de vastgelegde alternatieven (D-138). De oefeningtabellen zijn wel gemengd gebouwd, zodat een basisset later zonder schemawijziging kan worden toegevoegd.
 
@@ -668,7 +668,7 @@ Status: ontwerp, nog niet gebouwd. Criteria TR-09 tot en met TR-17 in §4.3. Dat
 | Test | Criterium |
 |---|---|
 | Unit (domein) | Normalisatie van de naam; classificatiecodes; grenzen van media (TR-09, TR-11, TR-13) |
-| Databasetest (`exercises.test.ts`) | RLS en grants op alle vijf tabellen, gemengd gedrag met een met de eigenaarsrol aangemaakte platformrij, tenantgelijkheid van kindrijen, geen zelfverwijzing, grens van 10, archiveren, unieke naam, migratie up/down/up (TR-11, TR-12, TR-14, TR-15, TR-17) |
+| Databasetest (`training.test.ts`) | RLS en grants op alle vijf tabellen, gemengd gedrag met een met de eigenaarsrol aangemaakte platformrij, tenantgelijkheid van kindrijen, geen zelfverwijzing, grens van 10, archiveren, unieke naam, migratie up/down/up (TR-11, TR-12, TR-14, TR-15, TR-17) |
 | Integratie (API) | CRUD, filters en paginering, idempotentie van aanmaken, alle foutcodes uit het API-ontwerp, 403 zonder recht, bij uitgeschakelde module en voor een klantaccount, 404 voor een object van een andere onderneming, `GET /classification` (TR-09, TR-10, TR-12, TR-15, TR-16) |
 | Integratie (media) | Uploadketen met ClamAV-testbestand (EICAR) wordt `rejected`, een geldig bestand `available`, een verkeerd type of te grote omvang wordt geweigerd, download-URL alleen met recht en alleen voor `available`, geen toegang via de algemene Files-endpoints (TR-13) |
 | Grensprobe | `platform-boundary.int.test.ts`: geen platformcontroller hangt van Training af (D-061, D-137) |

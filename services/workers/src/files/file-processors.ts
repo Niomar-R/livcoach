@@ -3,6 +3,7 @@ import type { AppDatabase, TenantTransaction } from '@livcoach/database';
 import {
   FILE_AVAILABLE_EVENT,
   FILE_PURPOSE_POLICIES,
+  maxBytesFor,
   FILE_REJECTED_EVENT,
   FILE_SNIFF_BYTES,
   type FilePurpose,
@@ -82,7 +83,7 @@ export function createScanProcessor(deps: FileProcessorDeps) {
     const object = await storage.read(storageKey);
     if (!object) return { result: 'object_missing', detail: null, checksum: null };
     // Grootte vooraf: een afwijkend object wordt niet eens naar de scanner gestuurd.
-    if (object.sizeBytes !== declaredSize || object.sizeBytes > policy.maxBytes) {
+    if (object.sizeBytes !== declaredSize || object.sizeBytes > maxBytesFor(policy, declaredMime)) {
       object.body.destroy();
       return {
         result: 'size_mismatch',

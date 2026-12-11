@@ -673,6 +673,9 @@ describe('migratie 20261210090000_appointments_trainer_overlap: down en weer up 
       await book(c1, 0, 60);
       const second = await book(c2, 30, 90);
 
+      // Deze migratie is niet meer de nieuwste: eerst de oefeningenmigraties (P3.1) terug, zodat zij de eerste in de rij is.
+      expect(await migrateDown(db.urls.migrate, 2)).toHaveLength(2);
+
       // Down faalt dicht op de overlap: migratie blijft toegepast, geen constraint toegevoegd.
       await expect(migrateDown(db.urls.migrate, 1)).rejects.toThrow(
         /appointments_trainer_no_overlap/,

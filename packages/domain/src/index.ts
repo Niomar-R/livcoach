@@ -20,11 +20,13 @@ export {
   type ModuleKey,
 } from './modules.js';
 export {
+  EXERCISE_MEDIA_LIMITS,
   FILE_ABSOLUTE_MAX_BYTES,
   FILE_AVAILABLE_EVENT,
   FILE_DELETED_EVENT,
   FILE_PURPOSES,
   FILE_PURPOSE_POLICIES,
+  maxBytesFor,
   FILE_REJECTED_EVENT,
   FILE_SCAN_REQUESTED_EVENT,
   FILE_SNIFF_BYTES,
@@ -75,3 +77,16 @@ export {
   type DeletionJobStatus,
   type ExportJobStatus,
 } from './privacy.js';
+export {
+  EQUIPMENT,
+  EXERCISE_CODE_PATTERN,
+  EXERCISE_LIMITS,
+  EXERCISE_MUSCLE_ROLES,
+  MUSCLE_GROUPS,
+  isEquipment,
+  isMuscleGroup,
+  normalizeExerciseName,
+  type Equipment,
+  type ExerciseMuscleRole,
+  type MuscleGroup,
+} from './training.js';

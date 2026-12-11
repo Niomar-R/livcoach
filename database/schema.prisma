@@ -942,3 +942,101 @@ model DataErasureLedger {
   @@unique([tenantId, jobId])
   @@map("data_erasure_ledger")
 }
+
+// Module Training, oefeningendatabase (P3.1, D-137 t/m D-142). Soort: GEMENGD (D-065): `tenant_id` is optioneel, leeg
+// betekent platformbreed (P3 maakt er geen). Bewust zonder Prisma-relaties: de (samengestelde) foreign keys, CHECK's,
+// triggers, grants en per-werkwoord-policies staan in de migratie `20261210120000_exercises`. De unieke naam onder de
+// actieve oefeningen is een partiële unieke index en staat daarom alleen in de migratie. `name_normalized` zet de
+// trigger `exercises_guard`; de default hier is een plaatsvervanger.
+model Exercise {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String?   @map("tenant_id") @db.Uuid
+  name           String
+  nameNormalized String    @default("") @map("name_normalized")
+  instructions   String?
+  status         String    @default("active")
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdBy      String?   @map("created_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  muscleGroups ExerciseMuscleGroup[]
+  equipment    ExerciseEquipment[]
+  alternatives ExerciseAlternative[] @relation("ExerciseAlternativeSource")
+  media        ExerciseMedia[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, nameNormalized, id])
+  @@map("exercises")
+}
+
+model ExerciseMuscleGroup {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String?  @map("tenant_id") @db.Uuid
+  exerciseId  String   @map("exercise_id") @db.Uuid
+  muscleGroup String   @map("muscle_group")
+  role        String   @default("primary")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([exerciseId, muscleGroup])
+  @@index([tenantId, muscleGroup, exerciseId])
+  @@map("exercise_muscle_groups")
+}
+
+model ExerciseEquipment {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  exerciseId String   @map("exercise_id") @db.Uuid
+  equipment  String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([exerciseId, equipment])
+  @@index([tenantId, equipment, exerciseId])
+  @@map("exercise_equipment")
+}
+
+model ExerciseAlternative {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  tenantId              String?  @map("tenant_id") @db.Uuid
+  exerciseId            String   @map("exercise_id") @db.Uuid
+  alternativeExerciseId String   @map("alternative_exercise_id") @db.Uuid
+  position              Int      @default(0)
+  note                  String?
+  createdBy             String?  @map("created_by") @db.Uuid
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  exercise Exercise @relation("ExerciseAlternativeSource", fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([exerciseId, alternativeExerciseId])
+  @@index([tenantId, alternativeExerciseId])
+  @@map("exercise_alternatives")
+}
+
+model ExerciseMedia {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  exerciseId String   @map("exercise_id") @db.Uuid
+  fileId     String   @unique @map("file_id") @db.Uuid
+  kind       String
+  position   Int      @default(0)
+  caption    String?
+  createdBy  String?  @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, exerciseId, position, id])
+  @@map("exercise_media")
+}
